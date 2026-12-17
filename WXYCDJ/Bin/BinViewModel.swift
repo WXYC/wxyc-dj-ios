@@ -3,7 +3,8 @@
 //  WXYCDJ
 //
 //  Owns the local cache of GET /djs/bin (a bare array of denormalized library
-//  rows) and exposes refresh + remove, sorted into shelf order. Backed by
+//  rows) and exposes refresh + remove, sorted by the DJ's chosen BinSortOrder
+//  (shelf order by default). Backed by
 //  an optional offline snapshot store (issue #60): a cold launch loads the
 //  persisted snapshot first so the bin renders without connectivity, and every
 //  successful online refresh writes the snapshot back.
@@ -29,6 +30,15 @@ final class BinViewModel {
     }
 
     private(set) var entries: [BinEntry] = []
+    /// How `entries` is ordered. Changing it re-sorts in place; it is a display
+    /// choice only, so it never touches the offline snapshot. `BinView` owns
+    /// persisting it across launches.
+    var sortOrder: BinSortOrder {
+        didSet {
+            guard sortOrder != oldValue else { return }
+            entries = sortOrder.sort(entries)
+        }
+    }
     private(set) var state: State = .loading
     /// Surfaced as an alert by BinView. `state` is reserved for the
     /// initial-load lifecycle (loading / loaded / error); a remove failure
@@ -61,9 +71,11 @@ final class BinViewModel {
         api: APIClient,
         binStore: (any BinStore)? = nil,
         errorReporter: any ErrorReporter = NoOpErrorReporter(),
-        analytics: any Analytics = NoOpAnalytics()
+        analytics: any Analytics = NoOpAnalytics(),
+        sortOrder: BinSortOrder = .default
     ) {
         self.api = api
+        self.sortOrder = sortOrder
         self.binStore = binStore
         self.errorReporter = errorReporter
         self.analytics = analytics
@@ -81,7 +93,7 @@ final class BinViewModel {
         guard let binStore else { return }
         do {
             guard let snapshot = try await binStore.snapshot() else { return }
-            entries = Self.normalized(snapshot)
+            entries = normalized(snapshot)
             hasLoadedBin = true
             state = .loaded
         } catch {
@@ -97,7 +109,7 @@ final class BinViewModel {
             state = .loading
         }
         do {
-            entries = Self.normalized(try await api.getBin())
+            entries = normalized(try await api.getBin())
             hasLoadedBin = true
             state = .loaded
             // Persist the fresh server truth for the next offline launch.
@@ -143,7 +155,7 @@ final class BinViewModel {
         }
     }
 
-    /// Shelf order for the bin: the artist's filing name, then album title.
+    /// Deduplicate, then sort into the selected ``sortOrder``.
     /// `GET /djs/bin` has no ORDER BY and carries no added-at column, so server
     /// order is arbitrary and unstable across refreshes — sorting here is what
     /// keeps rows from reshuffling under the DJ. It re-runs on every snapshot
@@ -152,12 +164,8 @@ final class BinViewModel {
     ///
     /// The dedupe half is the store's invariant, not a display choice, so it
     /// lives in `WXYCAPI` beside the constraint it protects.
-    private static func normalized(_ entries: [BinEntry]) -> [BinEntry] {
-        BinEntry.deduplicatedByAlbum(entries).sorted { lhs, rhs in
-            let byFilingName = lhs.sortName.localizedStandardCompare(rhs.sortName)
-            if byFilingName != .orderedSame { return byFilingName == .orderedAscending }
-            return lhs.albumTitle.localizedStandardCompare(rhs.albumTitle) == .orderedAscending
-        }
+    private func normalized(_ entries: [BinEntry]) -> [BinEntry] {
+        sortOrder.sort(BinEntry.deduplicatedByAlbum(entries))
     }
 
     func remove(_ entry: BinEntry) async {
