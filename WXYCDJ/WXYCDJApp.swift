@@ -61,6 +61,10 @@ struct WXYCDJApp: App {
                         // there's a catalog to refresh); it re-arms itself
                         // thereafter.
                         dependencies.scheduleBackgroundRefreshIfAvailable()
+                        // Clear a deep-link cover or sign-in sheet SwiftUI
+                        // dropped, so the same link presents when the DJ
+                        // comes back with it (PR #254 review).
+                        dependencies.dropDeepLinkSurfacesThatNeverAppeared()
                         // ...and record that we genuinely left, which is what
                         // makes the next .active a re-entry rather than a blip.
                         foregroundReentry.noteBackground()
