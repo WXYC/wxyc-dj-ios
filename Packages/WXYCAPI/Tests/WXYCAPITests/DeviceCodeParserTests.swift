@@ -50,3 +50,39 @@ struct DeviceCodeParserTests {
         #expect(code == nil)
     }
 }
+
+/// The `https://dj.wxyc.org/device-auth?user_code=…` universal link a Camera-app
+/// scan of the sign-in QR opens (issue #253). Unlike a scan, a link with no
+/// usable code yields `nil` rather than a raw-string fallback: the link only
+/// reaches the app because iOS matched `/device-auth`, so anything else is not
+/// a sign-in request at all.
+@Suite("DeviceCodeParser universal link")
+struct DeviceCodeParserUniversalLinkTests {
+    @Test("A /device-auth link yields its user_code", arguments: [
+        ("https://dj.wxyc.org/device-auth?user_code=ABCD-1234", "ABCD-1234"),
+        ("HTTPS://DJ.WXYC.ORG/device-auth?user_code=ABCD-1234", "ABCD-1234"),
+        ("https://dj.wxyc.org/device-auth?foo=1&user_code=WXYZ-9876", "WXYZ-9876"),
+        ("https://dj.wxyc.org/device-auth?user_code=%20ABCD-1234%20", "ABCD-1234"),
+    ])
+    func validLink(urlString: String, expected: String) throws {
+        let url = try #require(URL(string: urlString))
+        #expect(DeviceCodeParser.userCode(fromUniversalLink: url) == expected)
+    }
+
+    @Test("Anything else is not a device-auth link", arguments: [
+        "https://dj.wxyc.org/device-auth",                       // no user_code
+        "https://dj.wxyc.org/device-auth?user_code=",            // empty user_code
+        "https://dj.wxyc.org/device-auth?user_code=%20%20",      // whitespace-only user_code
+        "https://dj.wxyc.org/device-auth?code=ABCD-1234",        // wrong query name
+        "https://dj.wxyc.org/device?user_code=ABCD-1234",        // other path
+        "https://dj.wxyc.org/device-auth/extra?user_code=ABCD-1234",
+        "https://dj.wxyc.org/?user_code=ABCD-1234",
+        "https://example.org/device-auth?user_code=ABCD-1234",   // other host
+        "http://dj.wxyc.org/device-auth?user_code=ABCD-1234",    // not https
+        "wxycdj://device-auth?user_code=ABCD-1234",              // custom scheme
+    ])
+    func rejected(urlString: String) throws {
+        let url = try #require(URL(string: urlString))
+        #expect(DeviceCodeParser.userCode(fromUniversalLink: url) == nil)
+    }
+}
