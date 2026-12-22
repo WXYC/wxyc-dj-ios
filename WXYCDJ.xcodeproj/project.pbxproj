@@ -47,6 +47,7 @@
 		5DF131914FF3F0B2596F60F2 /* TelemetryPrivacyScrub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A6CC0B5FA47B02017226FA9 /* TelemetryPrivacyScrub.swift */; };
 		5F9860A3AD11B9F7737527AE /* PlaybackFailureCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51A3DF82197FBDD94E50D80 /* PlaybackFailureCopy.swift */; };
 		668D1694B520E10AC6C19BAF /* PostHogErrorReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 638BB665083D8C3346455169 /* PostHogErrorReporter.swift */; };
+		68D03F51C9DD153CA58880A1 /* ToastBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAE0D52D535C2E1F7AD78D60 /* ToastBanner.swift */; };
 		6F539D33FF70A989ED17F9EA /* PlaybackControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BB4F1D8DB157BA5BD831649 /* PlaybackControllerTests.swift */; };
 		7279D81E44273E9773826AE5 /* AVQueuePlayerEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE81F8B727E46FEF72DB8C32 /* AVQueuePlayerEngineTests.swift */; };
 		72DDD3B5A5B2A91A4EF71A16 /* ErrorReporting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CA746C19327B79EE365C2E3 /* ErrorReporting.swift */; };
@@ -222,6 +223,7 @@
 		D1E85D82632406DEF7C64DF7 /* PostHogAnalytics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostHogAnalytics.swift; sourceTree = "<group>"; };
 		D317ED7B8718828E57375589 /* View+AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "View+AppEnvironment.swift"; sourceTree = "<group>"; };
 		D890BC53FC78B18923CE1021 /* TelemetryBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryBootstrap.swift; sourceTree = "<group>"; };
+		DAE0D52D535C2E1F7AD78D60 /* ToastBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastBanner.swift; sourceTree = "<group>"; };
 		DE45EAFB43A539EC66615E15 /* AlbumDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumDetailView.swift; sourceTree = "<group>"; };
 		E3D261F44563666A5161E0B9 /* NowPlayingInfoCenterManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingInfoCenterManager.swift; sourceTree = "<group>"; };
 		E5F7756BA1F6E80EAE710764 /* AnalyticsPrivacyFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsPrivacyFilterTests.swift; sourceTree = "<group>"; };
@@ -423,6 +425,7 @@
 				ED3C3F1A8A8E2B9449C84894 /* RootView.swift */,
 				F9B94507CE6ED66434689ECD /* Router.swift */,
 				BBD19B4C0935B9225645CC75 /* SceneDelegate.swift */,
+				DAE0D52D535C2E1F7AD78D60 /* ToastBanner.swift */,
 				D317ED7B8718828E57375589 /* View+AppEnvironment.swift */,
 				56A9F5B3F64702BFFAE2B4B5 /* WXYCDJ.entitlements */,
 				3D62BB1A222E85317724557C /* WXYCDJApp.swift */,
@@ -802,6 +805,7 @@
 				093ED6295B6CD7D54A4EB979 /* SignInControls.swift in Sources */,
 				574EDEABD3333936B2530863 /* TelemetryBootstrap.swift in Sources */,
 				5DF131914FF3F0B2596F60F2 /* TelemetryPrivacyScrub.swift in Sources */,
+				68D03F51C9DD153CA58880A1 /* ToastBanner.swift in Sources */,
 				B90C6447D3F4DC7F4B4A4DC1 /* TrackMatchBadge.swift in Sources */,
 				8ED39D937F51F188FB3C700E /* View+AppEnvironment.swift in Sources */,
 				759C5888FC7CF1D709B5F953 /* WXYCDJApp.swift in Sources */,
