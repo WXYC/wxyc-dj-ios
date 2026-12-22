@@ -107,6 +107,46 @@ struct DeviceAuthDeepLinkTests {
         #expect(capture.properties == ["parked": .bool(true)])
     }
 
+    /// PR #254 review, finding 2. A device code lives five minutes on the
+    /// server, so a code parked longer than that would replay after sign-in as
+    /// an unexplained "Unable to Verify Code" sheet. It is dropped instead. A
+    /// parked album link has no lifetime and still replays however late.
+    @Test("A parked link replays after sign-in only while it can still work", arguments: [
+        (DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"), Duration.seconds(0), true),
+        (DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"), Duration.seconds(299), true),
+        (DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"), Duration.seconds(300), false),
+        (DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"), Duration.seconds(4 * 3600), false),
+        (DeepLinkRequest.album(id: 100, source: .spotlight), Duration.seconds(4 * 3600), true),
+    ] as [(DeepLinkRequest, Duration, Bool)])
+    func aParkedLinkReplaysOnlyWhileItCanStillWork(link: DeepLinkRequest, waited: Duration, replays: Bool) async {
+        let clock = ManualClock()
+        let analytics = SpyAnalytics()
+        let deps = AppDependencies(catalogStoreURL: nil, analytics: analytics, now: clock.reader)
+        await Self.open(link, on: deps, isSignedIn: false)
+
+        clock.advance(by: waited)
+        await deps.handleAuthChange(wasSignedIn: false, isSignedIn: true)
+
+        #expect(Self.presented(on: deps) == (replays ? link : nil))
+        #expect(deps.router.pending == nil)
+        #expect(analytics.captures.count == (replays ? 1 : 0))
+    }
+
+    /// The window runs from the newest park, not the first: a fresh scan while
+    /// still signed out replaces the older code and restarts the clock.
+    @Test func aNewerParkRestartsTheWindow() async {
+        let clock = ManualClock()
+        let deps = AppDependencies(catalogStoreURL: nil, now: clock.reader)
+        await deps.handleDeviceAuthLink(userCode: "ABCD-1234", isSignedIn: false)
+        clock.advance(by: .seconds(240))
+        await deps.handleDeviceAuthLink(userCode: "WXYZ-9876", isSignedIn: false)
+        clock.advance(by: .seconds(240))
+
+        await deps.handleAuthChange(wasSignedIn: false, isSignedIn: true)
+
+        #expect(deps.router.deviceAuth?.userCode == "WXYZ-9876")
+    }
+
     @Test func aColdLaunchSignedOutResolutionKeepsTheParkForALaterSignIn() async {
         let deps = AppDependencies(catalogStoreURL: nil)
         await deps.handleDeviceAuthLink(userCode: "ABCD-1234", isSignedIn: false)
@@ -266,13 +306,13 @@ struct DeviceAuthDeepLinkTests {
         }
     }
 
-    /// Open `request` as a signed-in link of its kind.
-    private static func open(_ request: DeepLinkRequest, on deps: AppDependencies) async {
+    /// Open `request` as a link of its kind, signed in unless told otherwise.
+    private static func open(_ request: DeepLinkRequest, on deps: AppDependencies, isSignedIn: Bool = true) async {
         switch request {
         case .album(let id, let source):
-            await deps.handleDeepLink(albumID: id, isSignedIn: true, source: source)
+            await deps.handleDeepLink(albumID: id, isSignedIn: isSignedIn, source: source)
         case .deviceAuth(let userCode):
-            await deps.handleDeviceAuthLink(userCode: userCode, isSignedIn: true)
+            await deps.handleDeviceAuthLink(userCode: userCode, isSignedIn: isSignedIn)
         }
     }
 
