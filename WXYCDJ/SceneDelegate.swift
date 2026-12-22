@@ -4,8 +4,9 @@
 //
 //  Reliable deep-link delivery. A UIWindowSceneDelegate catches the Core
 //  Spotlight CSSearchableItemActionType continuation (issue #19 step 7 fix) in
-//  both states the flaky view-level .onContinueUserActivity was dropping, and
-//  the listener app's wxycdj://album/<id> URL (issue #186): cold launch (both
+//  both states the flaky view-level .onContinueUserActivity was dropping, the
+//  listener app's wxycdj://album/<id> URL (issue #186), and the
+//  dj.wxyc.org/device-auth universal link (issue #253): cold launch (all
 //  arrive in scene(_:willConnectTo:)'s connectionOptions) and warm
 //  (scene(_:continue:) / scene(_:openURLContexts:)). It forwards to the shared
 //  AppDependencies; it never creates a window, so SwiftUI's WindowGroup keeps
@@ -22,8 +23,8 @@ private let deepLinkLog = Logger(subsystem: "org.wxyc.dj", category: "deeplink")
 
 /// Scene delegate attached to SwiftUI's window scene (via
 /// ``AppDelegate/application(_:configurationForConnecting:options:)``) for the
-/// sole purpose of receiving Spotlight continuation activities and
-/// `wxycdj://` URLs. Scene-based apps
+/// sole purpose of receiving Spotlight continuation activities, universal
+/// links, and `wxycdj://` URLs. Scene-based apps
 /// route `NSUserActivity` continuation through the scene, not
 /// `UIApplication`'s `continue` method — and SwiftUI's `onContinueUserActivity`
 /// was not delivering it here — so this is the path that actually fires.
@@ -33,7 +34,8 @@ private let deepLinkLog = Logger(subsystem: "org.wxyc.dj", category: "deeplink")
 /// continuation activities and hands them to ``AppDependencies``.
 @MainActor
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
-    /// Cold launch: if a Spotlight tap or a `wxycdj://` link launched the app,
+    /// Cold launch: if a Spotlight tap, a universal link, or a `wxycdj://` link
+    /// launched the app,
     /// it is here in `connectionOptions` (not via `scene(_:continue:)` or
     /// `scene(_:openURLContexts:)`). `restoreSession()`
     /// hasn't resolved yet, so the tap parks and replays once auth flips to
@@ -50,7 +52,7 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 
     /// Warm continuation: the app was already running when the DJ tapped a
-    /// Spotlight result.
+    /// Spotlight result or opened a universal link.
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         handle(userActivity)
     }
@@ -69,9 +71,11 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    /// Forward a Spotlight activity to the shared composition root.
+    /// Forward an activity to the shared composition root, which routes a
+    /// browsing-web activity (a universal link, issue #253) apart from a
+    /// Spotlight continuation.
     private func handle(_ activity: NSUserActivity) {
-        forward("Spotlight continuation") { await $0.handleSpotlightContinuation(activity) }
+        forward("User activity") { await $0.handleUserActivity(activity) }
     }
 
     /// Run `work` against the shared composition root, reached through

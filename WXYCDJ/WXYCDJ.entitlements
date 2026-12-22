@@ -5,6 +5,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:dj.wxyc.org</string>
+		<string>applinks:dj.wxyc.org</string>
 	</array>
 </dict>
 </plist>
