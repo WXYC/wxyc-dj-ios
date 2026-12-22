@@ -40,22 +40,8 @@ struct SearchView: View {
                         }
                     
                     if let toastMessage {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(toastKind == "red" ? Color.red : toastKind == "amber" ? Color.orange : Color.green)
-                                .frame(width: 8, height: 8)
-                            
-                            Text(toastMessage)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(Color(red: 0.11, green: 0.11, blue: 0.12))
-                        .clipShape(Capsule())
-                        .shadow(radius: 8)
-                        .padding(.bottom, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        ToastBanner(message: toastMessage, kind: toastKind)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
             } else {
