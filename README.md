@@ -225,7 +225,7 @@ The WXYC listener app's playcut detail screen shows an **Open in WXYC DJ** butto
 
 ### Camera-app QR sign-in link
 
-The browser sign-in QR on dj.wxyc.org encodes `https://dj.wxyc.org/device-auth?user_code=…`. Scanned with the iPhone Camera app, that URL opens WXYC DJ (a universal link, via the `applinks:dj.wxyc.org` entitlement and the site's AASA) on the same Approve / Reject sheet the in-app **QR Browser Sign-in** scanner shows, cold or warm. A signed-out DJ signs in first and then sees the sheet. Any other dj.wxyc.org URL keeps opening in Safari. On a booted simulator, `xcrun simctl openurl booted "https://dj.wxyc.org/device-auth?user_code=TEST"` exercises the routing only where the simulator has fetched the AASA; the ground truth is a device scan.
+The browser sign-in QR on dj.wxyc.org encodes `https://dj.wxyc.org/device-auth?user_code=…`. Scanned with the iPhone Camera app, that URL opens WXYC DJ (a universal link, via the `applinks:dj.wxyc.org` entitlement and the site's AASA) on the same Approve / Reject sheet the in-app **QR Browser Sign-in** scanner shows, cold or warm. A signed-out DJ signs in first and then sees the sheet, as long as that is within the five minutes the code lives; an older one is dropped. Any other dj.wxyc.org URL keeps opening in Safari. On a booted simulator, `xcrun simctl openurl booted "https://dj.wxyc.org/device-auth?user_code=TEST"` exercises the routing only where the simulator has fetched the AASA; the ground truth is a device scan.
 
 ### App icon
 

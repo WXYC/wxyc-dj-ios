@@ -103,6 +103,23 @@ final class AppDependencies {
     /// so a stale parked drain can't clobber a freshly-tapped album when their
     /// clone lookups race across the `await`.
     private var presentationToken = 0
+    /// When ``Router/pending`` was last parked, read off ``now``, so a parked
+    /// device-auth code too old to work is dropped instead of replayed.
+    private var pendingParkedAt: ContinuousClock.Instant?
+    /// The monotonic clock the device-auth park window is measured on.
+    /// Injected so tests advance a manual clock instead of sleeping.
+    /// `ContinuousClock` keeps running while the device sleeps, as the
+    /// server's expiry does.
+    private let now: @Sendable () -> ContinuousClock.Instant
+
+    /// How long a device-auth link parked while signed out stays worth
+    /// replaying after sign-in. Backend-Service issues device codes with
+    /// `expiresIn: '5min'` (`deviceAuthorization({ … })` in
+    /// `shared/authentication/src/auth.definition.ts`), and the QR was shown
+    /// before it was scanned, so a code parked this long has certainly
+    /// expired. Replaying it would open an unexplained "Unable to Verify Code"
+    /// sheet. Album links have no lifetime and are not bounded.
+    static let parkedDeviceAuthLifetime: Duration = .seconds(5 * 60)
 
     convenience init() {
         // Built once and shared: the coordinator wants the same reporter the
@@ -146,7 +163,8 @@ final class AppDependencies {
     /// treats a `nil` coordinator as "no session to manage" and a `nil` Now
     /// Playing manager as "nothing to mirror", so no test path stands the
     /// process-wide `AVAudioSession` or `MPNowPlayingInfoCenter` up by
-    /// omission.
+    /// omission. `now` is the clock the parked device-auth window is measured
+    /// on (``parkedDeviceAuthLifetime``); tests pass a manual one.
     init(
         catalogStoreURL: URL?,
         binStoreURL: URL? = nil,
@@ -154,10 +172,12 @@ final class AppDependencies {
         analytics: any Analytics = NoOpAnalytics(),
         audioSession: AudioSessionCoordinator? = nil,
         nowPlaying: NowPlayingInfoCenterManager? = nil,
-        engine: any PlaybackEngine = InertPlaybackEngine()
+        engine: any PlaybackEngine = InertPlaybackEngine(),
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.errorReporter = reporter
         self.analytics = analytics
+        self.now = now
         let connectivity = ConnectivityMonitor()
         self.connectivity = connectivity
         let (configuration, authService, api) = Self.makeCore(onOutcome: Self.outcomeHandler(for: connectivity))
@@ -271,10 +291,12 @@ final class AppDependencies {
         analytics: any Analytics = NoOpAnalytics(),
         audioSession: AudioSessionCoordinator? = nil,
         nowPlaying: NowPlayingInfoCenterManager? = nil,
-        engine: any PlaybackEngine = InertPlaybackEngine()
+        engine: any PlaybackEngine = InertPlaybackEngine(),
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.errorReporter = reporter
         self.analytics = analytics
+        self.now = now
         let connectivity = ConnectivityMonitor()
         self.connectivity = connectivity
         let (configuration, authService, api) = Self.makeCore(onOutcome: Self.outcomeHandler(for: connectivity))
@@ -694,7 +716,10 @@ final class AppDependencies {
     /// otherwise clear any park and present.
     private func handleDeepLink(_ request: DeepLinkRequest, isSignedIn: Bool) async {
         guard isSignedIn else {
+            // One slot for both kinds: a newer link replaces an older park of
+            // either kind, and restarts the device-auth window.
             router.pending = request
+            pendingParkedAt = now()
             return
         }
         // A fresh signed-in tap supersedes any park: clear it synchronously
@@ -709,7 +734,8 @@ final class AppDependencies {
     /// signed-in flags. Three cases:
     ///
     /// - **Now signed in** (cold-launch resolve, or a fresh sign-in): replay a
-    ///   parked id into ``Router/deepLink``.
+    ///   parked request, unless it is a device-auth code parked at least
+    ///   ``parkedDeviceAuthLifetime`` ago, which is dropped.
     /// - **Genuine sign-out** (was signed in, now isn't): tear down — dismiss any
     ///   presented cover and drop any park via ``invalidateDeepLink()`` — so a
     ///   deep-link detail can't strand over `LoginView` issuing 401s, **and
@@ -730,10 +756,29 @@ final class AppDependencies {
             // Capture-and-clear synchronously: the resolve below suspends, and
             // clearing now stops a second replay from re-reading the same park.
             router.pending = nil
+            if isTooOldToReplay(request) {
+                deepLinkLog.info("Parked device-auth link dropped: older than the device code lifetime")
+                return
+            }
             await present(request, parked: true)
         } else if wasSignedIn {
             invalidateDeepLink()
             playbackController.stop()
+        }
+    }
+
+    /// Whether a parked `request` has outlived what it asks for. Only a
+    /// device-auth code expires (``parkedDeviceAuthLifetime``); an album link
+    /// replays however late the sign-in comes.
+    private func isTooOldToReplay(_ request: DeepLinkRequest) -> Bool {
+        switch request {
+        case .album:
+            return false
+        case .deviceAuth:
+            guard let parkedAt = pendingParkedAt else {
+                return false
+            }
+            return parkedAt.duration(to: now()) >= Self.parkedDeviceAuthLifetime
         }
     }
 
