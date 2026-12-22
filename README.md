@@ -215,13 +215,17 @@ Tapping a catalog result in the iOS home-screen search opens its detail **in its
 - **Cold-launch replay.** A tap can arrive while signed out or mid-`restoreSession()`. When not signed in, the id is parked in `Router.pending` rather than presented. `RootView`'s `.onChange(of: auth.state)` calls `handleAuthChange(wasSignedIn:isSignedIn:)` on every transition; on the flip to `.signedIn` it resolves the parked id into `Router.deepLink` and the cover appears. Without this stash-and-replay, cold-launch deep links would silently drop.
 - **Instant header.** Resolution does an O(1) `catalogStore.row(id:)` lookup. A clone **hit** carries the row's `CatalogRow.detailFallback` so `AlbumDetailView` renders its header + Catalog section immediately, before `/library/info` returns; a clone **miss** (cold cache, since the clone is populated *after* `restoreSession()` on a fresh install) routes with `fallback: nil` and the detail view resolves the row by awaiting `/library/info`.
 - **Swapping albums.** A tap for a different album while a cover is showing swaps it (issue #126): the new route is written over the old one, and `fullScreenCover(item:)` dismisses and re-presents. A link that arrives while the DJ's Close is still animating the cover out is held in `Router.dismissal` and presented from the cover's `onDismiss`. A tap for the album already showing does nothing.
-- **`Router`.** A `@MainActor @Observable` three-slot holder (`deepLink`, `pending`, `dismissal`) owned by `AppDependencies` and injected via `.environment`. The auth-replay logic is unit-tested in `WXYCDJTests/RouterDeepLinkTests.swift` (the signed-in gate is passed in explicitly, so the replay is testable without driving a real sign-in).
+- **`Router`.** A `@MainActor @Observable` holder (`deepLink`, `deviceAuth`, `pending`, `dismissal`) owned by `AppDependencies` and injected via `.environment`. The auth-replay logic is unit-tested in `WXYCDJTests/RouterDeepLinkTests.swift` (the signed-in gate is passed in explicitly, so the replay is testable without driving a real sign-in).
 
-The deep link is an in-app `NSUserActivity` continuation (`CSSearchableItemActionType`), **not** a Universal Link — so it needs no Associated Domains / AASA entitlement.
+The Spotlight deep link is an in-app `NSUserActivity` continuation (`CSSearchableItemActionType`), **not** a Universal Link, so it needs no Associated Domains entry of its own.
 
 ### Listener-app link
 
 The WXYC listener app's playcut detail screen shows an **Open in WXYC DJ** button (when this app is installed and the play is linked to a catalog album) that opens `wxycdj://album/<id>`. It lands in the same cover as a Spotlight tap — parked until sign-in if needed, swapping any album already showing — and only navigates: adding the album to the bin is still the DJ's tap. Try it on a booted simulator with `xcrun simctl openurl booted wxycdj://album/<id>`.
+
+### Camera-app QR sign-in link
+
+The browser sign-in QR on dj.wxyc.org encodes `https://dj.wxyc.org/device-auth?user_code=…`. Scanned with the iPhone Camera app, that URL opens WXYC DJ (a universal link, via the `applinks:dj.wxyc.org` entitlement and the site's AASA) on the same Approve / Reject sheet the in-app **QR Browser Sign-in** scanner shows, cold or warm. A signed-out DJ signs in first and then sees the sheet. Any other dj.wxyc.org URL keeps opening in Safari. On a booted simulator, `xcrun simctl openurl booted "https://dj.wxyc.org/device-auth?user_code=TEST"` exercises the routing only where the simulator has fetched the AASA; the ground truth is a device scan.
 
 ### App icon
 
