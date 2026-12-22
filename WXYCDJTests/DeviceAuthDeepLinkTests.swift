@@ -179,13 +179,123 @@ struct DeviceAuthDeepLinkTests {
 
     // MARK: - One deep-link surface at a time
 
+    /// The review's stuck state (PR #254, finding 1). A router item that is set
+    /// does not mean SwiftUI presented it: a view below `RootView` that is
+    /// already presenting (the in-app scanner's sheet, a Bin alert) makes it
+    /// drop `RootView`'s presentation, and then no `onDismiss` ever comes. Here
+    /// nothing reports the surface on screen, so a link of the other kind must
+    /// present at once rather than wait on a dismissal that will never end,
+    /// and every later link must still present.
+    @Test("A link of the other kind over a surface that never appeared presents at once", arguments: [
+        DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"),
+        DeepLinkRequest.album(id: 100, source: .spotlight),
+    ])
+    func aLinkOverASurfaceThatNeverAppearedPresentsAtOnce(first: DeepLinkRequest) async throws {
+        let (deps, url) = Self.makeDeps()
+        defer { Self.cleanup(url) }
+        await Self.open(first, on: deps)
+        let second: DeepLinkRequest = switch first {
+        case .deviceAuth: .album(id: 200, source: .listenerApp)
+        case .album: .deviceAuth(userCode: "WXYZ-9876")
+        }
+
+        await Self.open(second, on: deps)
+
+        #expect(deps.router.dismissal == nil)
+        #expect(Self.presented(on: deps) == second)
+
+        // And the router is not stuck: a third link, of the first kind, presents too.
+        let third: DeepLinkRequest = switch first {
+        case .deviceAuth: .deviceAuth(userCode: "QRST-5555")
+        case .album: .album(id: 300, source: .spotlight)
+        }
+        await Self.open(third, on: deps)
+
+        #expect(deps.router.dismissal == nil)
+        #expect(Self.presented(on: deps) == third)
+    }
+
+    /// A surface that disappeared is no longer on screen, so a later link of
+    /// the other kind does not wait on it; one that is still on screen keeps
+    /// the report when an older surface's late `onDisappear` arrives.
+    @Test func onlyTheSurfaceThatAppearedIsOnScreen() {
+        let deps = AppDependencies(catalogStoreURL: nil)
+
+        deps.deepLinkSurfaceDidAppear(.album(id: 200))
+        deps.deepLinkSurfaceDidDisappear(.album(id: 100))
+        #expect(deps.router.onScreen == .album(id: 200))
+
+        deps.deepLinkSurfaceDidDisappear(.album(id: 200))
+        #expect(deps.router.onScreen == nil)
+    }
+
+    /// The recovery half of finding 1. A surface SwiftUI dropped leaves its
+    /// item set, so the same link again matched it and did nothing. Every
+    /// link source takes the DJ out of the app (the Camera app, Spotlight, the
+    /// listener app), so leaving clears an item that never appeared, and the
+    /// rescan presents. One that is on screen is kept.
+    @Test("Going to the background drops only a surface that never appeared", arguments: [
+        (DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"), false),
+        (DeepLinkRequest.deviceAuth(userCode: "ABCD-1234"), true),
+        (DeepLinkRequest.album(id: 100, source: .spotlight), false),
+        (DeepLinkRequest.album(id: 100, source: .spotlight), true),
+    ] as [(DeepLinkRequest, Bool)])
+    func goingToTheBackgroundDropsOnlyASurfaceThatNeverAppeared(link: DeepLinkRequest, appeared: Bool) async throws {
+        let analytics = SpyAnalytics()
+        let (deps, url) = Self.makeDeps(analytics: analytics)
+        defer { Self.cleanup(url) }
+        await Self.open(link, on: deps)
+        if appeared {
+            deps.deepLinkSurfaceDidAppear(Self.surface(for: link))
+        }
+
+        deps.dropDeepLinkSurfacesThatNeverAppeared()
+
+        #expect(Self.presented(on: deps) == (appeared ? link : nil))
+
+        // The rescan: presented again (and counted) only if it had been dropped.
+        await Self.open(link, on: deps)
+        #expect(Self.presented(on: deps) == link)
+        #expect(analytics.captures.count == (appeared ? 1 : 2))
+    }
+
+    private static func surface(for request: DeepLinkRequest) -> DeepLinkSurface {
+        switch request {
+        case .album(let id, _): .album(id: id)
+        case .deviceAuth(let userCode): .deviceAuth(userCode: userCode)
+        }
+    }
+
+    /// Open `request` as a signed-in link of its kind.
+    private static func open(_ request: DeepLinkRequest, on deps: AppDependencies) async {
+        switch request {
+        case .album(let id, let source):
+            await deps.handleDeepLink(albumID: id, isSignedIn: true, source: source)
+        case .deviceAuth(let userCode):
+            await deps.handleDeviceAuthLink(userCode: userCode, isSignedIn: true)
+        }
+    }
+
+    /// The one surface the router asks `RootView` to present, as a request, or
+    /// `nil` when it asks for none (or, wrongly, for both).
+    private static func presented(on deps: AppDependencies) -> DeepLinkRequest? {
+        switch (deps.router.deepLink, deps.router.deviceAuth) {
+        case (let album?, nil): .album(id: album.id, source: album.source)
+        case (nil, let sheet?): .deviceAuth(userCode: sheet.userCode)
+        default: nil
+        }
+    }
+
     /// RootView can present one surface at a time, so a sign-in link over an
-    /// open album cover closes the cover and opens the sheet from its `onDismiss`.
+    /// album cover that is on screen closes the cover and opens the sheet from
+    /// its `onDismiss`. The cover reported itself on screen, so that
+    /// `onDismiss` is certain to come.
     @Test func aLinkOverAnOpenAlbumCoverWaitsForTheCoverToClose() async throws {
         let analytics = SpyAnalytics()
         let (deps, url) = Self.makeDeps(analytics: analytics)
         defer { Self.cleanup(url) }
         await deps.handleSpotlightTap(albumID: 100, isSignedIn: true)
+        deps.deepLinkSurfaceDidAppear(.album(id: 100))
 
         await deps.handleDeviceAuthLink(userCode: "ABCD-1234", isSignedIn: true)
 
@@ -200,11 +310,12 @@ struct DeviceAuthDeepLinkTests {
         #expect(analytics.captures.map(\.name) == ["spotlight_deeplink_opened", "device_auth_link_opened"])
     }
 
-    /// The reverse: an album link over the open sheet closes the sheet first.
+    /// The reverse: an album link over the sheet on screen closes the sheet first.
     @Test func anAlbumLinkOverTheOpenSheetWaitsForTheSheetToClose() async throws {
         let (deps, url) = Self.makeDeps()
         defer { Self.cleanup(url) }
         await deps.handleDeviceAuthLink(userCode: "ABCD-1234", isSignedIn: true)
+        deps.deepLinkSurfaceDidAppear(.deviceAuth(userCode: "ABCD-1234"))
 
         await deps.handleDeepLink(albumID: 100, isSignedIn: true, source: .listenerApp)
 

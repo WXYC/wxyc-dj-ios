@@ -81,10 +81,20 @@ struct PresentedDeviceAuth: Identifiable, Equatable, Sendable {
     var id: String { userCode }
 }
 
+/// A deep-link surface, named by the identity its `item:` presentation uses:
+/// the album id for the cover, the code for the sign-in sheet. The type of
+/// ``Router/onScreen``.
+enum DeepLinkSurface: Equatable, Sendable {
+    /// The album cover for this album.
+    case album(id: Int)
+    /// The browser sign-in sheet for this code.
+    case deviceAuth(userCode: String)
+}
+
 /// A deep-link surface going away, from the moment it is told to go until
 /// SwiftUI's `onDismiss` reports it gone: the DJ's Close of the album cover,
-/// the DJ's dismissal of the sign-in sheet, or the app closing one surface to
-/// open the other (RootView presents one at a time). `next` is a link that
+/// the DJ's dismissal of the sign-in sheet, or the app closing a surface that
+/// is on screen to open the other (RootView presents one at a time). `next` is a link that
 /// arrived in that window, held so it isn't presented into a surface that is
 /// animating out.
 struct CoverDismissal: Equatable, Sendable {
@@ -94,7 +104,7 @@ struct CoverDismissal: Equatable, Sendable {
     var nextParked = false
 }
 
-/// Holds the one in-flight deep link. Four slots:
+/// Holds the one in-flight deep link. Five slots:
 ///
 /// - ``deepLink`` is the resolved route (and its source) currently presented in RootView's
 ///   `fullScreenCover`. Setting it presents the album's detail in its own
@@ -106,18 +116,27 @@ struct CoverDismissal: Equatable, Sendable {
 /// - ``dismissal`` is set while a surface is animating out (issue #126), and
 ///   holds a link that arrived meanwhile for the surface's `onDismiss` to
 ///   present. Two things set it: the DJ's own dismissal of the cover or the
-///   sheet, and a link of the *other* kind arriving while one is presented
-///   (issue #253), which closes it so the new one can present from its
-///   `onDismiss`. Never a same-kind swap or a sign-out, so it is set only for
-///   a surface that was on screen and whose `onDismiss` is therefore
-///   guaranteed to fire and clear it. A same-kind swap needs no slot: writing
-///   a different value into ``deepLink`` or ``deviceAuth`` makes the
-///   `item:` presentation dismiss the old one and present the new one.
+///   sheet, and a link of the *other* kind arriving while one is
+///   ``onScreen`` (issue #253), which closes it so the new one can present
+///   from its `onDismiss`. Never a same-kind swap, a sign-out, or a surface
+///   that is set but not on screen, so it is set only for a surface that was
+///   on screen and whose `onDismiss` is therefore guaranteed to fire and
+///   clear it. A same-kind swap needs no slot: writing a different value
+///   into ``deepLink`` or ``deviceAuth`` makes the `item:` presentation
+///   dismiss the old one and present the new one.
 /// - ``deviceAuth`` is the browser sign-in sheet a device-auth link opened
 ///   (issue #253). It is the second presented surface beside ``deepLink``;
 ///   the park and the hold are shared, since ``DeepLinkRequest`` carries both
 ///   kinds. At most one of the two is set: RootView can present only one
-///   surface at a time, so switching kinds goes through ``dismissal``.
+///   surface at a time, so switching kinds closes the other first.
+/// - ``onScreen`` is the surface SwiftUI actually showed, reported by the
+///   presented content's `onAppear` and `onDisappear`. A set ``deepLink`` or
+///   ``deviceAuth`` is only a request: a view below RootView that is already
+///   presenting (the in-app scanner's sheet, a Bin alert) makes SwiftUI drop
+///   RootView's presentation, and then no `onDismiss` ever comes. Waiting on
+///   one there stranded ``dismissal``, and every later link with it (PR #254
+///   review). So a link of the other kind waits only on a surface that is on
+///   screen, and replaces one that never appeared at once.
 ///
 /// State only — the clone lookup that turns a `pending` id into a `deepLink`
 /// route lives on ``AppDependencies`` (it owns the catalog store). `@MainActor`
@@ -141,4 +160,9 @@ final class Router {
     /// A surface's dismissal in progress, and any link held behind it (issue
     /// #126). `nil` when nothing is animating out.
     var dismissal: CoverDismissal?
+
+    /// The deep-link surface SwiftUI is showing, as its presented content
+    /// reported through `onAppear`, or `nil` when none appeared. Only a surface
+    /// named here is certain to send an `onDismiss` when it is closed.
+    var onScreen: DeepLinkSurface?
 }

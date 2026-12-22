@@ -126,6 +126,10 @@ struct RootView: View {
             // stack, so a future auth/router read can't crash only on this path.
             DeepLinkAlbumCover(deepLink: deepLink)
                 .wxycAppEnvironment(deps)
+                // Report what SwiftUI really presented: a set `deepLink` is
+                // only a request, and a dropped one sends no `onDismiss`.
+                .onAppear { deps.deepLinkSurfaceDidAppear(.album(id: deepLink.id)) }
+                .onDisappear { deps.deepLinkSurfaceDidDisappear(.album(id: deepLink.id)) }
         }
         // The browser sign-in sheet a dj.wxyc.org/device-auth universal link
         // opens (issue #253): the same DeviceAuthView the in-app scanner
@@ -135,6 +139,8 @@ struct RootView: View {
         // binding's nil write-back is the DJ's dismissal, and onDismiss
         // presents any link held behind it. `AppDependencies` never sets this
         // and the cover at once, since one view can present one at a time.
+        // Both contents report `onAppear`/`onDisappear`, so a link of the other
+        // kind waits for an `onDismiss` only when one is certain to come.
         .sheet(item: Binding(
             get: { router.deviceAuth },
             set: { newValue in
@@ -156,6 +162,8 @@ struct RootView: View {
             .presentationDetents([.fraction(0.68)])
             .presentationDragIndicator(.visible)
             .wxycAppEnvironment(deps)
+            .onAppear { deps.deepLinkSurfaceDidAppear(.deviceAuth(userCode: request.userCode)) }
+            .onDisappear { deps.deepLinkSurfaceDidDisappear(.deviceAuth(userCode: request.userCode)) }
         }
         .overlay(alignment: .bottom) {
             if let toastMessage {

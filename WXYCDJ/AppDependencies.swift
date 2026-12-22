@@ -630,6 +630,45 @@ final class AppDependencies {
         router.dismissal = CoverDismissal()
     }
 
+    // MARK: Which deep-link surface is on screen (PR #254 review)
+
+    /// A deep-link surface's content appeared, so SwiftUI really presented it.
+    /// RootView calls this from the cover's and the sheet's `onAppear`.
+    func deepLinkSurfaceDidAppear(_ surface: DeepLinkSurface) {
+        router.onScreen = surface
+    }
+
+    /// A deep-link surface's content disappeared. RootView calls this from the
+    /// cover's and the sheet's `onDisappear`. It clears ``Router/onScreen``
+    /// only if it still names `surface`, because in a same-kind swap the old
+    /// surface's `onDisappear` can come after the new one's `onAppear`.
+    func deepLinkSurfaceDidDisappear(_ surface: DeepLinkSurface) {
+        if router.onScreen == surface {
+            router.onScreen = nil
+        }
+    }
+
+    /// Clear a deep-link item that SwiftUI never presented. WXYCDJApp calls
+    /// this when the scene goes to the background.
+    ///
+    /// A dropped presentation leaves its item set, and the same link again
+    /// then matches it and does nothing: the early return that absorbs a
+    /// duplicate delivery would swallow the DJ's rescan for good. Every link
+    /// source takes the DJ out of the app first (the Camera app, home-screen
+    /// Spotlight, the listener app), so clearing the item on the way out is
+    /// enough for that rescan to present. A surface that is on screen is kept.
+    /// Clearing an item SwiftUI never presented calls no `onDismiss`.
+    func dropDeepLinkSurfacesThatNeverAppeared() {
+        if let cover = router.deepLink, router.onScreen != .album(id: cover.id) {
+            deepLinkLog.info("Dropping an album cover that never appeared")
+            router.deepLink = nil
+        }
+        if let sheet = router.deviceAuth, router.onScreen != .deviceAuth(userCode: sheet.userCode) {
+            deepLinkLog.info("Dropping a device-auth sheet that never appeared")
+            router.deviceAuth = nil
+        }
+    }
+
     // MARK: Shared deep-link path
 
     /// The source-neutral body every deep-link entry point funnels through
@@ -727,7 +766,7 @@ final class AppDependencies {
     /// A deep-link surface finished dismissing (issue #126). RootView calls this
     /// from both the cover's and the sign-in sheet's `onDismiss` (issue #253).
     /// When a dismissal is in progress (the DJ closed the surface, or a link of
-    /// the other kind closed it) it ends the dismissal and presents a link held
+    /// the other kind closed one that was on screen) it ends the dismissal and presents a link held
     /// during the animation, keeping that link's `parked` flag. After a
     /// same-kind swap or a sign-out there is no dismissal in progress, so it
     /// does nothing.
@@ -790,12 +829,15 @@ final class AppDependencies {
             router.dismissal = CoverDismissal(next: request, nextParked: parked)
             return
         }
-        // Issue #253: the sign-in sheet is up, and RootView can't present the
-        // cover over it. Close the sheet and present from its `onDismiss`.
-        if router.deviceAuth != nil {
+        // Issue #253: RootView presents one surface at a time, so close the
+        // sign-in sheet. If it is on screen, present from its `onDismiss`. If
+        // it never appeared, no `onDismiss` will come, so present now.
+        if let sheet = router.deviceAuth {
             router.deviceAuth = nil
-            router.dismissal = CoverDismissal(next: request, nextParked: parked)
-            return
+            if router.onScreen == .deviceAuth(userCode: sheet.userCode) {
+                router.dismissal = CoverDismissal(next: request, nextParked: parked)
+                return
+            }
         }
         // Issue #126: a different album while a cover is showing is written
         // straight over it. `fullScreenCover(item:)` dismisses the current
@@ -811,7 +853,10 @@ final class AppDependencies {
     /// rather than present its cover over the sheet afterwards.
     private func presentDeviceAuth(userCode: String, request: DeepLinkRequest, parked: Bool) {
         if router.deviceAuth?.userCode == userCode {
-            // The same QR delivered or scanned again: the sheet is already on it.
+            // The same QR delivered or scanned again: the sheet is already on
+            // it. If SwiftUI dropped that sheet instead, the DJ's rescan still
+            // recovers, because leaving the app for the Camera app cleared the
+            // item (``dropDeepLinkSurfacesThatNeverAppeared()``).
             return
         }
         presentationToken += 1
@@ -819,12 +864,15 @@ final class AppDependencies {
             router.dismissal = CoverDismissal(next: request, nextParked: parked)
             return
         }
-        // The album cover is up, and RootView can't present the sheet over it.
-        // Close the cover and present from its `onDismiss`.
-        if router.deepLink != nil {
+        // RootView presents one surface at a time, so close the album cover.
+        // If it is on screen, present from its `onDismiss`. If it never
+        // appeared, no `onDismiss` will come, so present now.
+        if let cover = router.deepLink {
             router.deepLink = nil
-            router.dismissal = CoverDismissal(next: request, nextParked: parked)
-            return
+            if router.onScreen == .album(id: cover.id) {
+                router.dismissal = CoverDismissal(next: request, nextParked: parked)
+                return
+            }
         }
         // A different code while the sheet is showing is written straight over
         // it; `sheet(item:)` dismisses and re-presents on the identity change.
