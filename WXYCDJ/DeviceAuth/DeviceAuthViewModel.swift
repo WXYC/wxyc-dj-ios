@@ -39,10 +39,6 @@ final class DeviceAuthViewModel {
      var userRole: String = "DJ"
      */
     
-    /// When verify last confirmed the code `pending`; the sheet's
-    /// "Requested Ns ago" counts from here.
-    var requestDate: Date = Date()
-    
     init(auth: AuthService) {
         self.auth = auth
     }
@@ -288,9 +284,9 @@ final class DeviceAuthViewModel {
         
         /// Checks that `userCode` is still approvable, and only then offers Approve.
         ///
-        /// Sets `.verifying`, then: a `pending` status moves to `.readyToApprove`
-        /// and restamps `requestDate`; any other status (already approved, already
-        /// denied, unrecognized) moves to `.unrecognized` with
+        /// Sets `.verifying`, then: a `pending` status moves to `.readyToApprove`;
+        /// any other status (already approved, already denied, unrecognized)
+        /// moves to `.unrecognized` with
         /// `nonPendingMessage(for:)`'s copy; a `400` or other verify error, or any
         /// transport failure, moves to `.unrecognized` too.
         func verify(userCode: String) async {
@@ -301,7 +297,6 @@ final class DeviceAuthViewModel {
                     workflowState = .unrecognized(message)
                     return
                 }
-                requestDate = Date()
                 workflowState = .readyToApprove
             } catch let e as DeviceAuthVerifyFailure {
                 switch (e.status, e.code) {

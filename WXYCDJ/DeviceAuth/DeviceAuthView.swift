@@ -39,11 +39,6 @@ struct DeviceAuthView: View {
     /// Called after Reject, just before the sheet dismisses, with the copy to show
     /// and a toast kind (`"red"`, `"amber"`, or `"ok"`) the presenter maps to a color.
     var onDismissWithToast: ((_ toastText: String, _ toastKind: String) -> Void)? = nil
-    
-    /// Seconds since verify confirmed the code, shown as "Requested Ns ago";
-    /// refreshed by `timer` from `DeviceAuthViewModel.requestDate`.
-    @State private var elapsedSeconds: Int = 4
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Group {
@@ -94,11 +89,6 @@ struct DeviceAuthView: View {
                 userCode = newViewModel.processCode(scannedCode: scannedCode)
             }
         }
-        .onReceive(timer) { _ in
-            if let vm = viewModel {
-                elapsedSeconds = max(1, Int(Date().timeIntervalSince(vm.requestDate)))
-            }
-        }
     }
         
     @ViewBuilder
@@ -106,8 +96,8 @@ struct DeviceAuthView: View {
         VStack(spacing: 20) {
             Spacer()
 
-            // Header: icon, title, and request age, centered like the
-            // error and success cards.
+            // Header: icon and title, centered like the error and success
+            // cards.
             VStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -131,9 +121,6 @@ struct DeviceAuthView: View {
                         .foregroundStyle(.primary)
 
                     //TO-DO: Add browser info, such as Macbook pro · Firefox"
-                    Text("Requested \(elapsedSeconds)s ago")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
                 }
             }
             .multilineTextAlignment(.center)
