@@ -70,3 +70,7 @@ Amendment 3 assumed a member's attempt costs nothing because the server refuses 
 - **An unrecognized role string, or a role changed after the JWT was minted.** These are rare, and the server's 403 rejects them.
 
 The cost is that those cases still claim the code before the server refuses them. That is accepted as the price of never blocking an eligible approver on the phone.
+
+### Amendment 6 — the approval card shows no elapsed time
+
+**Decision: the card shows no request age ([#255](https://github.com/WXYC/wxyc-dj-ios/issues/255)).** This reverses the "elapsed time" item in the Consequences bullet on the approval card. The phone only knows when it last confirmed the code was pending, not when the browser requested sign-in, so the number read as a freshness reassurance it could not back.
