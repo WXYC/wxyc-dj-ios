@@ -3,7 +3,8 @@
 //  WXYCDJ
 //
 //  Auth gate. Observes AuthService.state and shows LoginView or MainView. Also
-//  hosts the Spotlight deep-link surface (issue #19 step 7): the
+//  hosts the deep-link surfaces: the browser sign-in sheet a device-auth
+//  universal link opens (issue #253), and the Spotlight one (issue #19 step 7): the
 //  CSSearchableItemActionType continuation, the auth-replay drain, and the
 //  fullScreenCover live here so they're active in every auth state — including
 //  the cold-launch spinner, when a tap can arrive mid-restoreSession().
@@ -21,6 +22,12 @@ struct RootView: View {
     @Environment(AuthService.self) private var auth
     @Environment(Router.self) private var router
     @Environment(ConnectivityMonitor.self) private var connectivity
+
+    /// The Reject toast for a sign-in sheet a device-auth link opened (issue
+    /// #253). The in-app scanner's sheet reports to `SearchView`'s own toast;
+    /// this one is presented here, so it reports here.
+    @State private var toastMessage: String?
+    @State private var toastKind: String = "ok"
 
     var body: some View {
         Group {
@@ -119,6 +126,65 @@ struct RootView: View {
             // stack, so a future auth/router read can't crash only on this path.
             DeepLinkAlbumCover(deepLink: deepLink)
                 .wxycAppEnvironment(deps)
+                // Report what SwiftUI really presented: a set `deepLink` is
+                // only a request, and a dropped one sends no `onDismiss`.
+                .onAppear { deps.deepLinkSurfaceDidAppear(.album(id: deepLink.id)) }
+                .onDisappear { deps.deepLinkSurfaceDidDisappear(.album(id: deepLink.id)) }
+        }
+        // The browser sign-in sheet a dj.wxyc.org/device-auth universal link
+        // opens (issue #253): the same DeviceAuthView the in-app scanner
+        // presents from SearchView, handed the already-parsed code instead of
+        // a scan. Presented here, not from SearchView, so it is reachable from
+        // either tab and on cold launch. It follows the cover's pattern: the
+        // binding's nil write-back is the DJ's dismissal, and onDismiss
+        // presents any link held behind it. `AppDependencies` never sets this
+        // and the cover at once, since one view can present one at a time.
+        // Both contents report `onAppear`/`onDisappear`, so a link of the other
+        // kind waits for an `onDismiss` only when one is certain to come.
+        .sheet(item: Binding(
+            get: { router.deviceAuth },
+            set: { newValue in
+                if let newValue {
+                    router.deviceAuth = newValue
+                } else {
+                    deps.closeDeviceAuthSheet()
+                }
+            }
+        ), onDismiss: {
+            Task { await deps.deepLinkCoverDidDismiss() }
+        }) { request in
+            DeviceAuthView(
+                scannedCode: .constant(request.userCode),
+                onDismissWithToast: { text, kind in
+                    showToast(text, kind: kind)
+                }
+            )
+            .presentationDetents([.fraction(0.68)])
+            .presentationDragIndicator(.visible)
+            .wxycAppEnvironment(deps)
+            .onAppear { deps.deepLinkSurfaceDidAppear(.deviceAuth(userCode: request.userCode)) }
+            .onDisappear { deps.deepLinkSurfaceDidDisappear(.deviceAuth(userCode: request.userCode)) }
+        }
+        .overlay(alignment: .bottom) {
+            if let toastMessage {
+                ToastBanner(message: toastMessage, kind: toastKind)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    /// Show the link path's Reject toast for 2.5 s, as `SearchView` does for
+    /// the scanner path.
+    private func showToast(_ text: String, kind: String) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            toastMessage = text
+            toastKind = kind
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            withAnimation(.easeOut(duration: 0.25)) {
+                toastMessage = nil
+            }
         }
     }
 }

@@ -103,6 +103,23 @@ final class AppDependencies {
     /// so a stale parked drain can't clobber a freshly-tapped album when their
     /// clone lookups race across the `await`.
     private var presentationToken = 0
+    /// When ``Router/pending`` was last parked, read off ``now``, so a parked
+    /// device-auth code too old to work is dropped instead of replayed.
+    private var pendingParkedAt: ContinuousClock.Instant?
+    /// The monotonic clock the device-auth park window is measured on.
+    /// Injected so tests advance a manual clock instead of sleeping.
+    /// `ContinuousClock` keeps running while the device sleeps, as the
+    /// server's expiry does.
+    private let now: @Sendable () -> ContinuousClock.Instant
+
+    /// How long a device-auth link parked while signed out stays worth
+    /// replaying after sign-in. Backend-Service issues device codes with
+    /// `expiresIn: '5min'` (`deviceAuthorization({ … })` in
+    /// `shared/authentication/src/auth.definition.ts`), and the QR was shown
+    /// before it was scanned, so a code parked this long has certainly
+    /// expired. Replaying it would open an unexplained "Unable to Verify Code"
+    /// sheet. Album links have no lifetime and are not bounded.
+    static let parkedDeviceAuthLifetime: Duration = .seconds(5 * 60)
 
     convenience init() {
         // Built once and shared: the coordinator wants the same reporter the
@@ -146,7 +163,8 @@ final class AppDependencies {
     /// treats a `nil` coordinator as "no session to manage" and a `nil` Now
     /// Playing manager as "nothing to mirror", so no test path stands the
     /// process-wide `AVAudioSession` or `MPNowPlayingInfoCenter` up by
-    /// omission.
+    /// omission. `now` is the clock the parked device-auth window is measured
+    /// on (``parkedDeviceAuthLifetime``); tests pass a manual one.
     init(
         catalogStoreURL: URL?,
         binStoreURL: URL? = nil,
@@ -154,10 +172,12 @@ final class AppDependencies {
         analytics: any Analytics = NoOpAnalytics(),
         audioSession: AudioSessionCoordinator? = nil,
         nowPlaying: NowPlayingInfoCenterManager? = nil,
-        engine: any PlaybackEngine = InertPlaybackEngine()
+        engine: any PlaybackEngine = InertPlaybackEngine(),
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.errorReporter = reporter
         self.analytics = analytics
+        self.now = now
         let connectivity = ConnectivityMonitor()
         self.connectivity = connectivity
         let (configuration, authService, api) = Self.makeCore(onOutcome: Self.outcomeHandler(for: connectivity))
@@ -271,10 +291,12 @@ final class AppDependencies {
         analytics: any Analytics = NoOpAnalytics(),
         audioSession: AudioSessionCoordinator? = nil,
         nowPlaying: NowPlayingInfoCenterManager? = nil,
-        engine: any PlaybackEngine = InertPlaybackEngine()
+        engine: any PlaybackEngine = InertPlaybackEngine(),
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.errorReporter = reporter
         self.analytics = analytics
+        self.now = now
         let connectivity = ConnectivityMonitor()
         self.connectivity = connectivity
         let (configuration, authService, api) = Self.makeCore(onOutcome: Self.outcomeHandler(for: connectivity))
@@ -577,6 +599,98 @@ final class AppDependencies {
         await handleDeepLink(albumID: albumID, isSignedIn: authService.isSignedIn, source: .listenerApp)
     }
 
+    // MARK: User activities (issues #19, #253)
+
+    /// Route any `NSUserActivity` the scene receives. ``SceneDelegate`` drives
+    /// this for cold launch (`connectionOptions.userActivities`) and warm
+    /// (`scene(_:continue:)`) continuations alike. A browsing-web activity is a
+    /// universal link and goes to ``handleUniversalLink(_:)``; anything else is
+    /// treated as a Spotlight continuation, exactly as before issue #253, and a
+    /// malformed one is a no-op either way.
+    func handleUserActivity(_ activity: NSUserActivity) async {
+        if activity.activityType == NSUserActivityTypeBrowsingWeb {
+            guard let url = activity.webpageURL else {
+                deepLinkLog.debug("Browsing-web activity with no URL ignored")
+                return
+            }
+            await handleUniversalLink(url)
+        } else {
+            await handleSpotlightContinuation(activity)
+        }
+    }
+
+    // MARK: Device-auth universal link (issue #253)
+
+    /// Route a universal link. The only one this app claims is dj-site's
+    /// `https://dj.wxyc.org/device-auth?user_code=…`, the URL the browser
+    /// sign-in QR encodes, which a Camera-app scan opens. `DeviceCodeParser`
+    /// accepts exactly that page with a non-empty code; any other URL is a
+    /// no-op. The code is a credential-adjacent value, so it is never logged.
+    func handleUniversalLink(_ url: URL) async {
+        guard let userCode = DeviceCodeParser.userCode(fromUniversalLink: url) else {
+            deepLinkLog.debug("Universal link ignored: not a device-auth link")
+            return
+        }
+        await handleDeviceAuthLink(userCode: userCode, isSignedIn: authService.isSignedIn)
+    }
+
+    /// Open the browser sign-in sheet for `userCode`, or park the request until
+    /// sign-in, through the same path album links take. `isSignedIn` is passed
+    /// in for the same testability reason as
+    /// ``handleDeepLink(albumID:isSignedIn:source:)``.
+    func handleDeviceAuthLink(userCode: String, isSignedIn: Bool) async {
+        await handleDeepLink(.deviceAuth(userCode: userCode), isSignedIn: isSignedIn)
+    }
+
+    /// The DJ dismissed the sign-in sheet (a swipe, Close, or Reject's own
+    /// dismiss). RootView's sheet binding calls this when SwiftUI writes `nil`
+    /// back, the sheet's counterpart of ``closeDeepLinkCover()``: a link that
+    /// arrives while the sheet animates out is held for its `onDismiss`.
+    func closeDeviceAuthSheet() {
+        deepLinkLog.info("Device-auth sheet closed by the DJ")
+        router.deviceAuth = nil
+        router.dismissal = CoverDismissal()
+    }
+
+    // MARK: Which deep-link surface is on screen (PR #254 review)
+
+    /// A deep-link surface's content appeared, so SwiftUI really presented it.
+    /// RootView calls this from the cover's and the sheet's `onAppear`.
+    func deepLinkSurfaceDidAppear(_ surface: DeepLinkSurface) {
+        router.onScreen = surface
+    }
+
+    /// A deep-link surface's content disappeared. RootView calls this from the
+    /// cover's and the sheet's `onDisappear`. It clears ``Router/onScreen``
+    /// only if it still names `surface`, because in a same-kind swap the old
+    /// surface's `onDisappear` can come after the new one's `onAppear`.
+    func deepLinkSurfaceDidDisappear(_ surface: DeepLinkSurface) {
+        if router.onScreen == surface {
+            router.onScreen = nil
+        }
+    }
+
+    /// Clear a deep-link item that SwiftUI never presented. WXYCDJApp calls
+    /// this when the scene goes to the background.
+    ///
+    /// A dropped presentation leaves its item set, and the same link again
+    /// then matches it and does nothing: the early return that absorbs a
+    /// duplicate delivery would swallow the DJ's rescan for good. Every link
+    /// source takes the DJ out of the app first (the Camera app, home-screen
+    /// Spotlight, the listener app), so clearing the item on the way out is
+    /// enough for that rescan to present. A surface that is on screen is kept.
+    /// Clearing an item SwiftUI never presented calls no `onDismiss`.
+    func dropDeepLinkSurfacesThatNeverAppeared() {
+        if let cover = router.deepLink, router.onScreen != .album(id: cover.id) {
+            deepLinkLog.info("Dropping an album cover that never appeared")
+            router.deepLink = nil
+        }
+        if let sheet = router.deviceAuth, router.onScreen != .deviceAuth(userCode: sheet.userCode) {
+            deepLinkLog.info("Dropping a device-auth sheet that never appeared")
+            router.deviceAuth = nil
+        }
+    }
+
     // MARK: Shared deep-link path
 
     /// The source-neutral body every deep-link entry point funnels through
@@ -595,9 +709,17 @@ final class AppDependencies {
     /// dimension the analytics event exists to measure.
     func handleDeepLink(albumID: Int, isSignedIn: Bool, source: DeepLinkSource) async {
         deepLinkLog.debug("\(String(describing: source), privacy: .public) link -> album \(albumID, privacy: .public) (signedIn=\(isSignedIn, privacy: .public))")
-        let request = DeepLinkRequest(albumID: albumID, source: source)
+        await handleDeepLink(DeepLinkRequest(albumID: albumID, source: source), isSignedIn: isSignedIn)
+    }
+
+    /// The kind-neutral body under both entry points: park while signed out,
+    /// otherwise clear any park and present.
+    private func handleDeepLink(_ request: DeepLinkRequest, isSignedIn: Bool) async {
         guard isSignedIn else {
+            // One slot for both kinds: a newer link replaces an older park of
+            // either kind, and restarts the device-auth window.
             router.pending = request
+            pendingParkedAt = now()
             return
         }
         // A fresh signed-in tap supersedes any park: clear it synchronously
@@ -612,7 +734,8 @@ final class AppDependencies {
     /// signed-in flags. Three cases:
     ///
     /// - **Now signed in** (cold-launch resolve, or a fresh sign-in): replay a
-    ///   parked id into ``Router/deepLink``.
+    ///   parked request, unless it is a device-auth code parked at least
+    ///   ``parkedDeviceAuthLifetime`` ago, which is dropped.
     /// - **Genuine sign-out** (was signed in, now isn't): tear down — dismiss any
     ///   presented cover and drop any park via ``invalidateDeepLink()`` — so a
     ///   deep-link detail can't strand over `LoginView` issuing 401s, **and
@@ -633,10 +756,29 @@ final class AppDependencies {
             // Capture-and-clear synchronously: the resolve below suspends, and
             // clearing now stops a second replay from re-reading the same park.
             router.pending = nil
+            if isTooOldToReplay(request) {
+                deepLinkLog.info("Parked device-auth link dropped: older than the device code lifetime")
+                return
+            }
             await present(request, parked: true)
         } else if wasSignedIn {
             invalidateDeepLink()
             playbackController.stop()
+        }
+    }
+
+    /// Whether a parked `request` has outlived what it asks for. Only a
+    /// device-auth code expires (``parkedDeviceAuthLifetime``); an album link
+    /// replays however late the sign-in comes.
+    private func isTooOldToReplay(_ request: DeepLinkRequest) -> Bool {
+        switch request {
+        case .album:
+            return false
+        case .deviceAuth:
+            guard let parkedAt = pendingParkedAt else {
+                return false
+            }
+            return parkedAt.duration(to: now()) >= Self.parkedDeviceAuthLifetime
         }
     }
 
@@ -651,6 +793,7 @@ final class AppDependencies {
         presentationToken += 1
         router.dismissal = nil
         router.deepLink = nil
+        router.deviceAuth = nil
         router.pending = nil
     }
 
@@ -665,11 +808,13 @@ final class AppDependencies {
         router.dismissal = CoverDismissal()
     }
 
-    /// The deep-link cover finished dismissing (issue #126). RootView calls this
-    /// from the cover's `onDismiss`. After the DJ's Close it ends the dismissal
-    /// and presents a link that arrived during the animation, keeping that
-    /// link's `parked` flag. After a swap or a sign-out there is no dismissal
-    /// in progress, so it does nothing.
+    /// A deep-link surface finished dismissing (issue #126). RootView calls this
+    /// from both the cover's and the sign-in sheet's `onDismiss` (issue #253).
+    /// When a dismissal is in progress (the DJ closed the surface, or a link of
+    /// the other kind closed one that was on screen) it ends the dismissal and presents a link held
+    /// during the animation, keeping that link's `parked` flag. After a
+    /// same-kind swap or a sign-out there is no dismissal in progress, so it
+    /// does nothing.
     func deepLinkCoverDidDismiss() async {
         guard let dismissal = router.dismissal else { return }
         router.dismissal = nil
@@ -697,33 +842,87 @@ final class AppDependencies {
     /// superseded resolve record nothing; the held link records when the
     /// dismissal presents it.
     private func present(_ request: DeepLinkRequest, parked: Bool) async {
-        if let current = router.deepLink, current.id == request.albumID {
+        switch request {
+        case .album(let albumID, let source):
+            await presentAlbum(id: albumID, source: source, request: request, parked: parked)
+        case .deviceAuth(let userCode):
+            presentDeviceAuth(userCode: userCode, request: request, parked: parked)
+        }
+    }
+
+    /// The album arm of ``present(_:parked:)``: resolve the route, then present
+    /// it in the cover.
+    private func presentAlbum(id albumID: Int, source: DeepLinkSource, request: DeepLinkRequest, parked: Bool) async {
+        if let current = router.deepLink, current.id == albumID {
             // A duplicate delivery or re-tap changes nothing. A different
             // source reaching the album already open still counts as its open.
-            if current.source != request.source {
-                analytics.capture(request.source.openedEvent(cloneHit: current.route.fallback != nil, parked: parked))
+            if current.source != source {
+                analytics.capture(source.openedEvent(cloneHit: current.route.fallback != nil, parked: parked))
             }
             return
         }
         presentationToken += 1
         let token = presentationToken
-        let route = await resolveRoute(albumID: request.albumID)
+        let route = await resolveRoute(albumID: albumID)
         // A newer tap/sign-out bumped the token while we were resolving; bow out
         // so its fresher outcome is the one that lands.
         guard token == presentationToken else { return }
-        // The DJ's Close is animating the cover out: hold the link for the
-        // cover's `onDismiss` rather than presenting into the dismissal. A
-        // newer link replaces an older held one.
+        // A surface is animating out: hold the link for its `onDismiss` rather
+        // than presenting into the dismissal. A newer link replaces an older
+        // held one.
         if router.dismissal != nil {
             router.dismissal = CoverDismissal(next: request, nextParked: parked)
             return
+        }
+        // Issue #253: RootView presents one surface at a time, so close the
+        // sign-in sheet. If it is on screen, present from its `onDismiss`. If
+        // it never appeared, no `onDismiss` will come, so present now.
+        if let sheet = router.deviceAuth {
+            router.deviceAuth = nil
+            if router.onScreen == .deviceAuth(userCode: sheet.userCode) {
+                router.dismissal = CoverDismissal(next: request, nextParked: parked)
+                return
+            }
         }
         // Issue #126: a different album while a cover is showing is written
         // straight over it. `fullScreenCover(item:)` dismisses the current
         // cover and presents the new one when the item's identity changes, so
         // there is no queue to strand.
-        router.deepLink = PresentedDeepLink(route: route, source: request.source)
-        analytics.capture(request.source.openedEvent(cloneHit: route.fallback != nil, parked: parked))
+        router.deepLink = PresentedDeepLink(route: route, source: source)
+        analytics.capture(source.openedEvent(cloneHit: route.fallback != nil, parked: parked))
+    }
+
+    /// The device-auth arm of ``present(_:parked:)`` (issue #253). Nothing to
+    /// resolve, so it is synchronous, but it still bumps ``presentationToken``:
+    /// an album resolve in flight is older than this link and must bow out
+    /// rather than present its cover over the sheet afterwards.
+    private func presentDeviceAuth(userCode: String, request: DeepLinkRequest, parked: Bool) {
+        if router.deviceAuth?.userCode == userCode {
+            // The same QR delivered or scanned again: the sheet is already on
+            // it. If SwiftUI dropped that sheet instead, the DJ's rescan still
+            // recovers, because leaving the app for the Camera app cleared the
+            // item (``dropDeepLinkSurfacesThatNeverAppeared()``).
+            return
+        }
+        presentationToken += 1
+        if router.dismissal != nil {
+            router.dismissal = CoverDismissal(next: request, nextParked: parked)
+            return
+        }
+        // RootView presents one surface at a time, so close the album cover.
+        // If it is on screen, present from its `onDismiss`. If it never
+        // appeared, no `onDismiss` will come, so present now.
+        if let cover = router.deepLink {
+            router.deepLink = nil
+            if router.onScreen == .album(id: cover.id) {
+                router.dismissal = CoverDismissal(next: request, nextParked: parked)
+                return
+            }
+        }
+        // A different code while the sheet is showing is written straight over
+        // it; `sheet(item:)` dismisses and re-presents on the identity change.
+        router.deviceAuth = PresentedDeviceAuth(userCode: userCode)
+        analytics.capture(DeviceAuthLinkOpenedEvent(parked: parked))
     }
 
     /// Build the route for `albumID`, looking up the cloned row for an instant

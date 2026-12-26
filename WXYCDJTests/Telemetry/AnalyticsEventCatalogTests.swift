@@ -68,6 +68,7 @@ private let analyticsEventCatalog: [any AnalyticsEvent] = [
     BinItemRemovedEvent(albumId: 100),
     SpotlightDeeplinkOpenedEvent(cloneHit: true, parked: false),
     ListenerAppLinkOpenedEvent(cloneHit: false, parked: true),
+    DeviceAuthLinkOpenedEvent(parked: true),
     AlbumDetailViewedEvent(origin: .listenerApp, albumId: 100),
     CatalogRefreshCompletedEvent(outcome: .refreshed, rowCount: 100, upserted: 5, removed: 1, trigger: .launch),
     MetadataEnrichmentMissingEvent(kind: .notFound),

@@ -213,6 +213,24 @@ extension DeepLinkOpenedEvent {
     }
 }
 
+/// Answers: does the Camera-app path for QR browser sign-in work in the
+/// field, i.e. do scans of the dj.wxyc.org QR actually land on the approve
+/// sheet (issue #253)? A name of its own, distinct from every dj-site event
+/// in the shared project. Deliberately carries **no** code: the `user_code`
+/// is a short-lived credential for the browser session, so only whether the
+/// link waited on sign-in is recorded. No `clone_hit`, which means nothing
+/// for a request that never touches the catalog clone.
+struct DeviceAuthLinkOpenedEvent: AnalyticsEvent {
+    static let name = "device_auth_link_opened"
+    /// Whether the link had to be parked (`Router.pending`) and replayed once
+    /// auth resolved, as opposed to an immediate signed-in link.
+    let parked: Bool
+
+    var properties: [String: AnalyticsPropertyValue] {
+        ["parked": .bool(parked)]
+    }
+}
+
 extension DeepLinkSource {
     /// The opened event for a link from this source. A total switch, so a new
     /// source has to name its event here.

@@ -608,6 +608,26 @@ struct RouterDeepLinkTests {
         #expect(analytics.captures.count == 1)
     }
 
+    // MARK: - Issue #253: a device-auth link supersedes an album resolve in flight
+
+    /// A sign-in link arriving while an earlier album link is still resolving
+    /// is the most recent request, so the album bows out instead of presenting
+    /// its cover over the sheet once its clone read returns.
+    @Test func aDeviceAuthLinkSupersedesAnAlbumResolveInFlight() async throws {
+        let store = GatedCatalogStore(rows: [Self.dogaRow(id: 100)])
+        let deps = AppDependencies(catalogStore: store)
+
+        let tap = Task { await deps.handleSpotlightTap(albumID: 100, isSignedIn: true) }
+        await store.waitUntilEntered(count: 1)
+        await deps.handleDeviceAuthLink(userCode: "ABCD-1234", isSignedIn: true)
+        await store.release()
+        _ = await tap.value
+
+        #expect(deps.router.deviceAuth?.userCode == "ABCD-1234")
+        #expect(deps.router.deepLink == nil)
+        #expect(deps.router.dismissal == nil)
+    }
+
     /// A URL the parser rejects never reaches the router.
     @Test func aMalformedListenerAppURLIsIgnored() async throws {
         let deps = AppDependencies(catalogStoreURL: nil)
