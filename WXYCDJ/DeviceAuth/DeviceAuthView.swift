@@ -59,7 +59,7 @@ struct DeviceAuthView: View {
                 case .verifying:
                     ProgressView()
                 case .request(let code, let approveError):
-                    content(for: viewModel, with: code, approveError: approveError)
+                    content(for: viewModel, card: Self.requestCard(for: code), approveError: approveError)
                 case .memberDenied:
                     DeviceAuthMemberDeniedView {
                         // No deny call: deny is terminal, and the code must
@@ -91,106 +91,152 @@ struct DeviceAuthView: View {
         }
     }
         
+    /// Everything the request card says about one code.
+    struct RequestCardModel: Equatable, Sendable {
+        /// The parsed `user_code`. Approve and Reject send this.
+        let userCode: String
+        /// The code grouped as dj.wxyc.org shows it. Display only.
+        let displayCode: String
+        let codeAccessibilityLabel: String
+        let title: String
+        let instruction: String
+        let warning: String
+        let approveLabel: String
+        let rejectLabel: String
+    }
+
+    /// The request card for `userCode`. Pure, so the card is testable without a
+    /// view harness.
+    nonisolated static func requestCard(for userCode: String) -> RequestCardModel {
+        RequestCardModel(
+            userCode: userCode,
+            displayCode: DeviceUserCodeFormatter.display(userCode),
+            codeAccessibilityLabel: DeviceUserCodeFormatter.accessibilityLabel(userCode),
+            title: DeviceAuthCopy.title,
+            instruction: DeviceAuthCopy.instruction,
+            warning: DeviceAuthCopy.warning,
+            approveLabel: DeviceAuthCopy.approveLabel,
+            rejectLabel: DeviceAuthCopy.rejectLabel
+        )
+    }
+
     @ViewBuilder
-    private func content(for viewModel: DeviceAuthViewModel, with userCode: String, approveError: String?) -> some View {
+    private func content(for viewModel: DeviceAuthViewModel, card: RequestCardModel, approveError: String?) -> some View {
         VStack(spacing: 20) {
-            Spacer()
+            // Scrolls so the code and warning stay reachable at large Dynamic
+            // Type; the buttons stay pinned below.
+            ScrollView {
+                VStack(spacing: 20) {
+                    // Header: icon, title and code, centered like the error and success
+                    // cards.
+                    VStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(LinearGradient(colors: [Color.blue, Color(red: 0.35, green: 0.78, blue: 0.98)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 72, height: 72)
 
-            // Header: icon and title, centered like the error and success
-            // cards.
-            VStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(LinearGradient(colors: [Color.blue, Color(red: 0.35, green: 0.78, blue: 0.98)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 72, height: 72)
+                            Image(systemName: "globe")
+                                .font(.system(size: 36))
+                                .foregroundStyle(.white)
+                        }
 
-                    Image(systemName: "globe")
-                        .font(.system(size: 36))
-                        .foregroundStyle(.white)
-                }
+                        VStack(spacing: 6) {
+                            //ADD hostDomain later if there's a way to access that information
+                           /*
+                            Text(viewModel.hostDomain)
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(.primary)
+                            */
+                            Text(card.title)
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.primary)
 
-                VStack(spacing: 6) {
-                    //ADD hostDomain later if there's a way to access that information
-                   /*
-                    Text(viewModel.hostDomain)
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(.primary)
-                    */
-                    Text("Browser sign-in request")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.primary)
+                            //TO-DO: Add browser info, such as Macbook pro · Firefox"
+                        }
 
-                    //TO-DO: Add browser info, such as Macbook pro · Firefox"
-                }
-            }
-            .multilineTextAlignment(.center)
+                        Text(card.displayCode)
+                            .font(.system(.largeTitle, design: .monospaced, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .textSelection(.disabled)
+                            .accessibilityLabel(card.codeAccessibilityLabel)
 
-            //TO-DO:
-            // User Profile Section
-            /*
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle()
-                        .fill(viewModel.isMember ? Color.gray : Color.blue)
-                        .frame(width: 42, height: 42)
-                    
-                    //user data - TO-DO
-                    /*
-                    Text(viewModel.isMember ? "G" : String(viewModel.username.prefix(1)).uppercased())
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white)
-                     */
-                }
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SIGNING IN AS")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                    
-                    HStack(spacing: 6) {
-                        Text(viewModel.username)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.primary)
-                        
-                        Text(viewModel.userRole)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(viewModel.isMember ? Color.gray : Color.blue)
-                            .clipShape(.rect(cornerRadius: 4))
+                        Text(card.instruction)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
-                }
+                    .multilineTextAlignment(.center)
+
+                    note(card.warning, systemImage: "exclamationmark.shield.fill", tint: .orange)
+
+                    //TO-DO:
+                    // User Profile Section
+                    /*
+                    HStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(viewModel.isMember ? Color.gray : Color.blue)
+                                .frame(width: 42, height: 42)
+                    
+                            //user data - TO-DO
+                            /*
+                            Text(viewModel.isMember ? "G" : String(viewModel.username.prefix(1)).uppercased())
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white)
+                             */
+                        }
                 
-                Spacer()
-            }
-            .padding(12)
-            .background(Color(uiColor: .secondarySystemBackground))
-            .clipShape(.rect(cornerRadius: 12))
-            */
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("SIGNING IN AS")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                    
+                            HStack(spacing: 6) {
+                                Text(viewModel.username)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                        
+                                Text(viewModel.userRole)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(viewModel.isMember ? Color.gray : Color.blue)
+                                    .clipShape(.rect(cornerRadius: 4))
+                            }
+                        }
+                
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .clipShape(.rect(cornerRadius: 12))
+                    */
             
-        //    if !viewModel.isMember {
-                // Permissions Checklist Section
-                VStack(spacing: 0) {
-                    permissionRow(title: "Read library & flowsheet")
-                    Divider()
-                    permissionRow(title: "Log plays during your show")
-                    Divider()
-                    permissionRow(title: "Edit your personal bin")
+                //    if !viewModel.isMember {
+                        // Permissions Checklist Section
+                        VStack(spacing: 0) {
+                            permissionRow(title: "Read library & flowsheet")
+                            Divider()
+                            permissionRow(title: "Log plays during your show")
+                            Divider()
+                            permissionRow(title: "Edit your personal bin")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                        .clipShape(.rect(cornerRadius: 14))
+                   // }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .background(Color(uiColor: .secondarySystemBackground))
-                .clipShape(.rect(cornerRadius: 14))
-           // }
-            
-            Spacer()
-            
+                .padding(.top, 24)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+
             // Approve failure: stays on screen rather than flashing as a
             // toast, since the DJ may need to act on it (re-scan, ask for a fresh
             // QR, sign in again). Cleared by the next Approve tap.
             if let approveError {
-                approveFailureNote(approveError)
+                note(approveError, systemImage: "exclamationmark.triangle.fill", tint: .red)
             }
             
             // Action Buttons Section
@@ -200,10 +246,10 @@ struct DeviceAuthView: View {
                             // The outcome is rendered from view-model state:
                             // success flips `workflowState` to `.approved`, and a
                             // failure sets `approveError`, shown above.
-                            _ = await viewModel.approve(userCode: userCode)
+                            _ = await viewModel.approve(userCode: card.userCode)
                         }
                     } label: {
-                        Text("Approve")
+                        Text(card.approveLabel)
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -214,12 +260,12 @@ struct DeviceAuthView: View {
                     
                     Button {
                         Task {
-                            let result = await viewModel.deny(userCode: userCode)
+                            let result = await viewModel.deny(userCode: card.userCode)
                             onDismissWithToast?(result, "red")
                             dismiss()
                         }
                     } label: {
-                        Text("Reject")
+                        Text(card.rejectLabel)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity)
@@ -231,11 +277,13 @@ struct DeviceAuthView: View {
         .padding(.horizontal, 24)
     }
 
-    private func approveFailureNote(_ text: String) -> some View {
+    /// A tinted icon-and-text row: red for an approve failure, orange for the
+    /// standing phishing warning.
+    private func note(_ text: String, systemImage: String, tint: Color) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: systemImage)
                 .font(.system(size: 15))
-                .foregroundStyle(.red)
+                .foregroundStyle(tint)
             
             Text(text)
                 .font(.system(size: 14, weight: .medium))
@@ -246,7 +294,7 @@ struct DeviceAuthView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Color.red.opacity(0.10))
+        .background(tint.opacity(0.10))
         .clipShape(.rect(cornerRadius: 12))
         .accessibilityElement(children: .combine)
     }
