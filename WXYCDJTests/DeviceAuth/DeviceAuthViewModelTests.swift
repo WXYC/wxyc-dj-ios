@@ -322,4 +322,99 @@ struct DeviceAuthViewModelTests {
         #expect(message == "Rejected — browser session was not started")
         #expect(session.recordedRequests.count == baseline + 1)
     }
+
+    // MARK: - Request card (issue #257)
+
+    /// The strings are settled copy, so they're spelled out here as well as
+    /// compared to the constants: a reworded constant fails this test.
+    @Test func requestCardShowsTheApprovedCopy() {
+        let card = DeviceAuthView.requestCard(for: "ABCD-2345")
+
+        #expect(card.title == DeviceAuthCopy.title)
+        #expect(card.instruction == DeviceAuthCopy.instruction)
+        #expect(card.warning == DeviceAuthCopy.warning)
+        #expect(card.approveLabel == DeviceAuthCopy.approveLabel)
+        #expect(card.rejectLabel == DeviceAuthCopy.rejectLabel)
+
+        #expect(card.title == "Sign in the computer in front of you?")
+        #expect(card.instruction == "Check that the computer shows this same code.")
+        #expect(card.warning == "If someone sent you this as a link, tap Reject. WXYC never sends sign-in links.")
+        #expect(card.approveLabel == "The codes match — sign in")
+        #expect(card.rejectLabel == "Reject")
+
+        #expect(card.displayCode == "ABCD 2345")
+        #expect(card.codeAccessibilityLabel == "Sign-in code, A, B, C, D, 2, 3, 4, 5")
+    }
+
+    /// The sheet content carries the parsed code untouched; grouping is the
+    /// card's job, so Approve can't inherit it.
+    @Test func requestSheetContentKeepsTheRawCode() {
+        let content = DeviceAuthViewModel.sheetContent(
+            workflowState: .readyToApprove,
+            userCode: "ABCD-2345",
+            approveError: nil,
+            fallbackMessage: "Unknown code"
+        )
+        #expect(content == .request(userCode: "ABCD-2345", approveError: nil))
+    }
+
+    @Test(arguments: [
+        DeviceAuthViewModel.AuthWorkflowState.verifying,
+        .memberBlocked,
+        .approved("Approved — browser session started"),
+        .unrecognized("Could not read QR code."),
+    ])
+    func noOtherStateShowsTheRequestCard(state: DeviceAuthViewModel.AuthWorkflowState) {
+        let content = DeviceAuthViewModel.sheetContent(
+            workflowState: state,
+            userCode: "ABCD-2345",
+            approveError: nil,
+            fallbackMessage: "Unknown code"
+        )
+        if case .request = content {
+            Issue.record("\(state) offered Approve")
+        }
+    }
+
+    @Test(arguments: ["ABCD-2345", "abcd2345"])
+    func approveSendsTheRawCodeNotTheDisplayedOne(rawCode: String) async throws {
+        let session = StubRequestSession()
+        let auth = try await Self.makeAuth(session: session)
+        let viewModel = Self.makeViewModel(auth)
+        let card = DeviceAuthView.requestCard(for: rawCode)
+        try #require(card.displayCode != card.userCode)
+
+        session.enqueue(StubRequestSession.Stub(statusCode: 200, body: Data(#"{"success": true}"#.utf8)))
+        _ = await viewModel.approve(userCode: card.userCode)
+
+        let body = try #require(session.recordedRequests.last?.httpBody)
+        let sent = try JSONDecoder().decode([String: String].self, from: body)
+        #expect(sent == ["userCode": rawCode])
+    }
+
+    /// The in-app scanner hands over the QR's full `verification_uri_complete`;
+    /// the universal link hands `scannedCode` the bare `user_code`. Both go
+    /// through `processCode`, and both must land on the same card.
+    @Test(arguments: [
+        "https://dj.wxyc.org/device-auth?user_code=ABCD-2345",
+        "ABCD-2345",
+    ])
+    func scannerAndLinkShowTheSameCard(scannedCode: String) async throws {
+        let session = StubRequestSession()
+        let auth = try await Self.makeAuth(session: session)
+        let viewModel = Self.makeViewModel(auth)
+        session.enqueue(StubRequestSession.Stub(statusCode: 200, body: Self.verifyBody("pending")))
+
+        let userCode = viewModel.processCode(scannedCode: scannedCode)
+        for _ in 0..<1_000 where viewModel.workflowState == .verifying {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+
+        guard case .request(let code, _) = Self.renderedSheet(viewModel, userCode: userCode) else {
+            Issue.record("no request card for \(scannedCode)")
+            return
+        }
+        #expect(DeviceAuthView.requestCard(for: code) == DeviceAuthView.requestCard(for: "ABCD-2345"))
+        #expect(DeviceAuthView.requestCard(for: code).displayCode == "ABCD 2345")
+    }
 }
