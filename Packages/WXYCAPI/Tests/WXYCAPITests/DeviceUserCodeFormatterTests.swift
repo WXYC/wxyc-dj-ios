@@ -24,22 +24,22 @@ struct DeviceUserCodeFormatterTests {
         #expect(DeviceUserCodeFormatter.display(raw) == expected)
     }
 
-    /// Only an eight-character code has a 4 + 4 grouping; anything else is
-    /// shown stripped but whole rather than split at a guessed point.
+    /// dj.wxyc.org splits any even-length code in half and leaves an odd one
+    /// whole; the phone must match it for every length.
     @Test(arguments: [
         ("", ""),
         ("ABC", "ABC"),
         ("ABCD234", "ABCD234"),
         ("ABCD-23456", "ABCD23456"),
-        ("ABCD23", "ABCD23"),
-        ("ABCD234567", "ABCD234567"),
+        ("ABCD23", "ABC D23"),
+        ("ABCD234567", "ABCD2 34567"),
     ])
-    func otherLengthsStayUngrouped(raw: String, expected: String) {
+    func otherLengthsMatchTheBrowser(raw: String, expected: String) {
         #expect(DeviceUserCodeFormatter.display(raw) == expected)
     }
 
     @Test(arguments: ["ABCD2345", "ABCD-2345", " ABCD 2345 "])
-    func accessibilityLabelSpellsEachCharacter(raw: String) {
-        #expect(DeviceUserCodeFormatter.accessibilityLabel(raw) == "Sign-in code, A, B, C, D, 2, 3, 4, 5")
+    func charactersSpellsEachCharacter(raw: String) {
+        #expect(DeviceUserCodeFormatter.characters(raw) == ["A", "B", "C", "D", "2", "3", "4", "5"])
     }
 }

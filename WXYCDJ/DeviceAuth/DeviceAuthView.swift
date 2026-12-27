@@ -98,11 +98,6 @@ struct DeviceAuthView: View {
         /// The code grouped as dj.wxyc.org shows it. Display only.
         let displayCode: String
         let codeAccessibilityLabel: String
-        let title: String
-        let instruction: String
-        let warning: String
-        let approveLabel: String
-        let rejectLabel: String
     }
 
     /// The request card for `userCode`. Pure, so the card is testable without a
@@ -111,12 +106,7 @@ struct DeviceAuthView: View {
         RequestCardModel(
             userCode: userCode,
             displayCode: DeviceUserCodeFormatter.display(userCode),
-            codeAccessibilityLabel: DeviceUserCodeFormatter.accessibilityLabel(userCode),
-            title: DeviceAuthCopy.title,
-            instruction: DeviceAuthCopy.instruction,
-            warning: DeviceAuthCopy.warning,
-            approveLabel: DeviceAuthCopy.approveLabel,
-            rejectLabel: DeviceAuthCopy.rejectLabel
+            codeAccessibilityLabel: ([DeviceAuthCopy.codeAccessibilityPrefix] + DeviceUserCodeFormatter.characters(userCode)).joined(separator: ", ")
         )
     }
 
@@ -142,12 +132,12 @@ struct DeviceAuthView: View {
 
                         VStack(spacing: 6) {
                             //ADD hostDomain later if there's a way to access that information
-                           /*
+                            /*
                             Text(viewModel.hostDomain)
                                 .font(.system(size: 19, weight: .bold))
                                 .foregroundStyle(.primary)
                             */
-                            Text(card.title)
+                            Text(DeviceAuthCopy.title)
                                 .font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(.primary)
 
@@ -161,13 +151,13 @@ struct DeviceAuthView: View {
                             .textSelection(.disabled)
                             .accessibilityLabel(card.codeAccessibilityLabel)
 
-                        Text(card.instruction)
+                        Text(DeviceAuthCopy.instruction)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.center)
 
-                    note(card.warning, systemImage: "exclamationmark.shield.fill", tint: .orange)
+                    note(DeviceAuthCopy.warning, systemImage: "exclamationmark.shield.fill", tint: .orange)
 
                     //TO-DO:
                     // User Profile Section
@@ -213,20 +203,20 @@ struct DeviceAuthView: View {
                     .clipShape(.rect(cornerRadius: 12))
                     */
             
-                //    if !viewModel.isMember {
-                        // Permissions Checklist Section
-                        VStack(spacing: 0) {
-                            permissionRow(title: "Read library & flowsheet")
-                            Divider()
-                            permissionRow(title: "Log plays during your show")
-                            Divider()
-                            permissionRow(title: "Edit your personal bin")
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
-                        .background(Color(uiColor: .secondarySystemBackground))
-                        .clipShape(.rect(cornerRadius: 14))
-                   // }
+                    //    if !viewModel.isMember {
+                    // Permissions Checklist Section
+                    VStack(spacing: 0) {
+                        permissionRow(title: "Read library & flowsheet")
+                        Divider()
+                        permissionRow(title: "Log plays during your show")
+                        Divider()
+                        permissionRow(title: "Edit your personal bin")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .clipShape(.rect(cornerRadius: 14))
+                    // }
                 }
                 .padding(.top, 24)
             }
@@ -249,7 +239,7 @@ struct DeviceAuthView: View {
                             _ = await viewModel.approve(userCode: card.userCode)
                         }
                     } label: {
-                        Text(card.approveLabel)
+                        Text(DeviceAuthCopy.approveLabel)
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -265,7 +255,7 @@ struct DeviceAuthView: View {
                             dismiss()
                         }
                     } label: {
-                        Text(card.rejectLabel)
+                        Text(DeviceAuthCopy.rejectLabel)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity)

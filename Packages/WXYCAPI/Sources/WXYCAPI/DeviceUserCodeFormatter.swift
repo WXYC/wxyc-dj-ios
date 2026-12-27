@@ -17,17 +17,21 @@ import Foundation
 /// Letter case is left alone because better-auth strips hyphens from a code but
 /// compares it case-sensitively.
 public enum DeviceUserCodeFormatter {
-    /// Strips hyphens and whitespace and groups an eight-character code 4 + 4
-    /// (`ABCD 2345`). Any other length comes back stripped and ungrouped.
+    /// Strips hyphens and whitespace and splits an even-length code into two
+    /// halves (`ABCD 2345`). An odd-length code comes back stripped and whole.
+    /// This is the rule dj.wxyc.org's `formatUserCode` applies; keep the two in
+    /// step, since the DJ compares them character by character.
     public static func display(_ userCode: String) -> String {
         let code = stripped(userCode)
-        guard code.count == 8 else { return code }
-        return "\(code.prefix(4)) \(code.suffix(4))"
+        guard !code.isEmpty, code.count.isMultiple(of: 2) else { return code }
+        let half = code.count / 2
+        return "\(code.prefix(half)) \(code.suffix(half))"
     }
 
-    /// The VoiceOver reading: "Sign-in code", then each character on its own.
-    public static func accessibilityLabel(_ userCode: String) -> String {
-        (["Sign-in code"] + stripped(userCode).map(String.init)).joined(separator: ", ")
+    /// The code's characters one by one, hyphens and whitespace dropped, for a
+    /// VoiceOver reading that spells the code instead of saying it as a word.
+    public static func characters(_ userCode: String) -> [String] {
+        stripped(userCode).map(String.init)
     }
 
     private static func stripped(_ userCode: String) -> String {
