@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		03F3E3A822BE477EA3B592F2 /* BinViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2AF8E1527B384853905A17C /* BinViewModelTests.swift */; };
 		04E366C5F5A6EC0E044E78B3 /* PostHog in Frameworks */ = {isa = PBXBuildFile; productRef = 59F9CDD6B06DDC7D219C24CC /* PostHog */; };
+		066BC501D8E4B7E6FA816FFA /* DeviceAuthViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E622925E99E985DCCB829987 /* DeviceAuthViewTests.swift */; };
 		079E2AE666DEFCFF90512549 /* PostHogErrorReporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F41502DD8AC79EB944D2B862 /* PostHogErrorReporterTests.swift */; };
 		0842289CBA7AB50CF069C892 /* ConnectivityWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B38E61706048E1E49FD89944 /* ConnectivityWiringTests.swift */; };
 		08E228FB46EFDFE100855DC3 /* SearchViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34A2AEC7805A7689F66950F /* SearchViewModelTests.swift */; };
@@ -226,6 +227,7 @@
 		DE45EAFB43A539EC66615E15 /* AlbumDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumDetailView.swift; sourceTree = "<group>"; };
 		E3D261F44563666A5161E0B9 /* NowPlayingInfoCenterManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingInfoCenterManager.swift; sourceTree = "<group>"; };
 		E5F7756BA1F6E80EAE710764 /* AnalyticsPrivacyFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsPrivacyFilterTests.swift; sourceTree = "<group>"; };
+		E622925E99E985DCCB829987 /* DeviceAuthViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAuthViewTests.swift; sourceTree = "<group>"; };
 		E7A31ADB62274BAB7A644659 /* AudioSessionProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionProtocol.swift; sourceTree = "<group>"; };
 		E85422FA59D8966C8BE74197 /* DeepLinkAlbumCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkAlbumCover.swift; sourceTree = "<group>"; };
 		E9C2C0E444549DD29D9F87FE /* PlaybackFailureCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackFailureCopyTests.swift; sourceTree = "<group>"; };
@@ -482,6 +484,7 @@
 			isa = PBXGroup;
 			children = (
 				BEA2588906690BE150AA62EB /* DeviceAuthViewModelTests.swift */,
+				E622925E99E985DCCB829987 /* DeviceAuthViewTests.swift */,
 			);
 			path = DeviceAuth;
 			sourceTree = "<group>";
@@ -715,6 +718,7 @@
 				104034D60D13EC221EA20DCB /* BuildEnvironmentTests.swift in Sources */,
 				0842289CBA7AB50CF069C892 /* ConnectivityWiringTests.swift in Sources */,
 				97166CDDB059CEB4C969DBF7 /* DeviceAuthViewModelTests.swift in Sources */,
+				066BC501D8E4B7E6FA816FFA /* DeviceAuthViewTests.swift in Sources */,
 				DFEE234E70710E4CA7E039CA /* ErrorReportGateTests.swift in Sources */,
 				B8251C7A4243342264B016E2 /* ErrorReportingTests.swift in Sources */,
 				C0957B35095ABDC60A5C7C73 /* FakeAudioSession.swift in Sources */,

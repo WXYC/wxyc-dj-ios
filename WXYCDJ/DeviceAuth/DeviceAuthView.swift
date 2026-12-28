@@ -113,8 +113,8 @@ struct DeviceAuthView: View {
     @ViewBuilder
     private func content(for viewModel: DeviceAuthViewModel, card: RequestCardModel, approveError: String?) -> some View {
         VStack(spacing: 20) {
-            // Scrolls so the code and warning stay reachable at large Dynamic
-            // Type; the buttons stay pinned below.
+            // Scrolls so the code stays reachable at large Dynamic Type; the
+            // warning and buttons stay pinned below.
             ScrollView {
                 VStack(spacing: 20) {
                     // Header: icon, title and code, centered like the error and success
@@ -156,8 +156,6 @@ struct DeviceAuthView: View {
                             .foregroundStyle(.secondary)
                     }
                     .multilineTextAlignment(.center)
-
-                    note(DeviceAuthCopy.warning, systemImage: "exclamationmark.shield.fill", tint: .orange)
 
                     //TO-DO:
                     // User Profile Section
@@ -229,6 +227,9 @@ struct DeviceAuthView: View {
                 note(approveError, systemImage: "exclamationmark.triangle.fill", tint: .red)
             }
             
+            // Outside the scroll area so it is on screen whenever Approve is.
+            note(DeviceAuthCopy.warning, systemImage: "exclamationmark.shield.fill", tint: .orange)
+
             // Action Buttons Section
             VStack(spacing: 8) {
                     Button {
