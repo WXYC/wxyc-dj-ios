@@ -36,6 +36,10 @@ struct DeviceAuthView: View {
     /// model hasn't produced its own message yet.
     @State var message: String = "Unknown code"
     
+    /// Builds the view model when the sheet appears. A test passes its own to
+    /// open the sheet in a given state.
+    var makeViewModel: @MainActor (AuthService) -> DeviceAuthViewModel = { DeviceAuthViewModel(auth: $0) }
+
     /// Called after Reject, just before the sheet dismisses, with the copy to show
     /// and a toast kind (`"red"`, `"amber"`, or `"ok"`) the presenter maps to a color.
     var onDismissWithToast: ((_ toastText: String, _ toastKind: String) -> Void)? = nil
@@ -76,7 +80,7 @@ struct DeviceAuthView: View {
         .presentationDragIndicator(.visible)
         .onAppear {
             if viewModel == nil {
-                let newViewModel = DeviceAuthViewModel(auth: auth)
+                let newViewModel = makeViewModel(auth)
                 //Inserts user data (username & role into approve / deny screen)
                 //TO-DO: remove any role variables (don't want to display to users)
                 /*
