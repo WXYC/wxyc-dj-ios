@@ -21,11 +21,16 @@ import Vision
 struct DeviceAuthViewTests {
     private struct Presenter: View {
         let auth: AuthService
+        let approveError: String?
         @State private var code: String? = "ABCD1234"
 
         var body: some View {
             Color.clear.sheet(isPresented: .constant(true)) {
-                DeviceAuthView(scannedCode: $code)
+                DeviceAuthView(scannedCode: $code, makeViewModel: { auth in
+                    let viewModel = DeviceAuthViewModel(auth: auth)
+                    viewModel.approveError = approveError
+                    return viewModel
+                })
                     .environment(auth)
                     .wxycAppEnvironment(AppDependencies(catalogStoreURL: nil))
             }
@@ -34,8 +39,9 @@ struct DeviceAuthViewTests {
 
     /// Issue #260: at the largest accessibility text size on an iPhone SE
     /// screen, the phishing warning is on screen beside Approve without any
-    /// scrolling.
-    @Test func warningIsOnScreenWithApproveAtTheLargestTextSize() async throws {
+    /// scrolling, also after a failed approve has added its note above them.
+    @Test(arguments: [nil, DeviceAuthViewModel.memberBlockedMessage])
+    func warningIsOnScreenWithApproveAtTheLargestTextSize(approveError: String?) async throws {
         let session = StubRequestSession()
         let storage = InMemoryTokenStorage()
         try storage.save("session-abc", for: .sessionToken)
@@ -49,7 +55,7 @@ struct DeviceAuthViewTests {
         window.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
         window.windowLevel = .alert
         window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        window.rootViewController = UIHostingController(rootView: Presenter(auth: auth))
+        window.rootViewController = UIHostingController(rootView: Presenter(auth: auth, approveError: approveError))
         window.makeKeyAndVisible()
         defer {
             window.rootViewController?.dismiss(animated: false)
@@ -57,13 +63,22 @@ struct DeviceAuthViewTests {
         }
 
         var text = ""
-        for _ in 0..<20 where !text.contains("codes match") {
+        for _ in 0..<20 where !Self.shows("codes match", in: text) {
             try await Task.sleep(for: .milliseconds(500))
             text = try Self.visibleText(in: window)
         }
 
-        try #require(text.contains("codes match"), "the request card never rendered: \(text)")
-        #expect(text.contains("never sends sign-in links"), "warning not on screen: \(text)")
+        try #require(Self.shows("codes match", in: text), "the request card never rendered: \(text)")
+        #expect(Self.shows("never sends sign-in links", in: text), "warning not on screen: \(text)")
+        if approveError != nil {
+            #expect(Self.shows("requires a DJ role", in: text), "approve error not on screen: \(text)")
+        }
+    }
+
+    /// Whether the recognized text contains `phrase`, comparing letters only, so
+    /// a line that wraps inside "sign-in" still matches.
+    private static func shows(_ phrase: String, in text: String) -> Bool {
+        text.filter(\.isLetter).contains(phrase.filter(\.isLetter))
     }
 
     private static func visibleText(in window: UIWindow) throws -> String {
